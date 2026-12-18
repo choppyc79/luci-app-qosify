@@ -12,6 +12,7 @@ on:
       - qosify-luci.sh
       - Makefile
       - .github/workflows/feed.yml
+      - .github/scripts/sdk-build.sh
   workflow_dispatch:
 
 permissions:
