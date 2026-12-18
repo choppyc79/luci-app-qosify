@@ -13,3 +13,5 @@
 Thumbs.db
 .vscode/
 .idea/
+/build/
+/node_modules/

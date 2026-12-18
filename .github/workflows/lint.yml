@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, dev]
   pull_request:
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -13,14 +14,19 @@ jobs:
     name: ash / shellcheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
       - name: Install shellcheck and busybox
         run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck busybox-static
 
       # OpenWrt runs BusyBox ash, so lint as POSIX sh (dash), not bash.
       - name: shellcheck (POSIX sh)
-        run: shellcheck -s dash -S warning qosify-luci.sh
+        run: |
+          shellcheck -s dash -S warning qosify-luci.sh .github/scripts/*.sh
+          sh .github/scripts/extract.sh build/extracted
+          shellcheck -s dash -S warning \
+            build/extracted/usr/share/qosify-luci/cleanup \
+            build/extracted/usr/share/qosify-luci/qosify
 
       - name: Parse with BusyBox ash
         run: busybox ash -n qosify-luci.sh
@@ -28,11 +34,31 @@ jobs:
       - name: No CRLF line endings
         run: "! grep -Il $'\\r' qosify-luci.sh Makefile"
 
+  eslint:
+    name: ESLint JS/JSON/MD
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      # Same ESLint config and luci 'require' processor as openwrt/luci. The
+      # LuCI view and rpcd/menu JSON live inside qosify-luci.sh, so extract
+      # them the way the package Makefile does before linting.
+      - name: Extract embedded app files
+        run: sh .github/scripts/extract.sh build/extracted
+
+      - run: npm install --no-audit --no-fund
+
+      - run: npm run lint
+
   version:
     name: Version consistency
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
       - name: README and CHANGELOG match VERSION
         run: |
@@ -40,3 +66,15 @@ jobs:
           [ -n "$v" ] || { echo "VERSION not found"; exit 1; }
           grep -q "Current version: \*\*$v\*\*" README.md || { echo "README.md is not at $v"; exit 1; }
           grep -q "^## v$v " CHANGELOG.md || { echo "CHANGELOG.md has no v$v entry"; exit 1; }
+
+  commits:
+    name: Commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check commit messages
+        run: sh .github/scripts/check_commits.sh "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}"
