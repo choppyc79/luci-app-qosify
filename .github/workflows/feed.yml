@@ -1,0 +1,122 @@
+name: Package feed
+
+# Builds luci-app-qosify with the OpenWrt SDK and publishes signed apk and ipk
+# feeds to the gh-pages branch: dev -> /testing/, main -> /stable/.
+# Needs repo secrets APK_SIGNING_KEY and USIGN_SECRET_KEY (see feed/README.md).
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - qosify-luci.sh
+      - Makefile
+      - .github/workflows/feed.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feed-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.format }} (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # luci-app-qosify is PKGARCH:=all, so one build per format is enough.
+          - format: ipk
+            arch: x86_64-openwrt-24.10
+          - format: apk
+            arch: x86_64-openwrt-25.12
+    steps:
+      - uses: actions/checkout@v4
+
+      # The SDK action treats the workspace as a feed: one directory per package.
+      - name: Stage package
+        run: |
+          mkdir -p luci-app-qosify
+          cp Makefile qosify-luci.sh luci-app-qosify/
+
+      - name: Check signing key is present
+        id: key
+        env:
+          APK_KEY: ${{ secrets.APK_SIGNING_KEY }}
+          USIGN_KEY: ${{ secrets.USIGN_SECRET_KEY }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          if [ "$FORMAT" = apk ] && [ -n "$APK_KEY" ] || [ "$FORMAT" = ipk ] && [ -n "$USIGN_KEY" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No signing key for $FORMAT; building unsigned, not publishing"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build with the OpenWrt SDK
+        uses: openwrt/gh-action-sdk@v10
+        env:
+          ARCH: ${{ matrix.arch }}
+          FEEDNAME: qosify_luci
+          PACKAGES: luci-app-qosify
+          INDEX: 1
+          KEY_BUILD: ${{ matrix.format == 'apk' && secrets.APK_SIGNING_KEY || secrets.USIGN_SECRET_KEY }}
+
+      - name: Collect output
+        run: |
+          mkdir -p out
+          find bin/packages -type f \( -name 'luci-app-qosify*.apk' -o -name 'luci-app-qosify*.ipk' \
+            -o -name 'packages.adb' -o -name 'Packages' -o -name 'Packages.gz' -o -name 'Packages.sig' \) \
+            -exec cp {} out/ \;
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feed-${{ matrix.format }}
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to gh-pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      HAVE_KEYS: ${{ secrets.APK_SIGNING_KEY != '' && secrets.USIGN_SECRET_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish channel
+        if: env.HAVE_KEYS == 'true'
+        env:
+          CHANNEL: ${{ github.ref_name == 'main' && 'stable' || 'testing' }}
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch --depth 1 origin gh-pages
+            git worktree add site FETCH_HEAD
+          else
+            git worktree add --orphan -b gh-pages site
+          fi
+          cd site
+          rm -rf "$CHANNEL"
+          mkdir -p "$CHANNEL/apk" "$CHANNEL/ipk" keys
+          cp ../artifacts/feed-apk/* "$CHANNEL/apk/"
+          cp ../artifacts/feed-ipk/* "$CHANNEL/ipk/"
+          cp ../feed/keys/* keys/
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to publish"; exit 0; fi
+          git commit -q -m "feed: publish $CHANNEL from ${GITHUB_SHA}" \
+            -m "Built by the Package feed workflow."
+          git push origin HEAD:refs/heads/gh-pages
