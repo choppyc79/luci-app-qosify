@@ -3,6 +3,13 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.16 — 2026-12-18
+
+- **Overview and Advanced**: the Service, Files, Backup, Restore, Maintenance and Defaults tables use the theme's
+  font, not monospace, with file paths left in monospace; Files and the Advanced tables get a boxed, tinted
+  header row and a row highlight like the Counters tables; the Service label column is 22% wide, not 33%
+- The blank band under the buttons that close the quick settings, Config, Rules and Advanced cards is gone
+
 ## v3.2.15 — 2026-12-18
 
 - **Counters**: the Measure select (bytes or packets) moved from above the page into the Traffic by CAKE Tin

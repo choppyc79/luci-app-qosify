@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.15"
+VERSION="3.2.16"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 VIEW_DIR="/www/luci-static/resources/view/qosify"
@@ -3309,6 +3309,69 @@ JSEOF
 	width: 1%;
 	text-align: right;
 	white-space: nowrap;
+}
+
+/* Overview and Advanced tables take the theme's font like the Counters tables,
+   with paths left in monospace, and the Files and Advanced tables get the same
+   boxed, tinted header row and row highlight. */
+#qos-ov .table,
+#qos-ov .table .td,
+#qos-ov .table .th,
+#qos-ov .label,
+#qos-ad .table,
+#qos-ad .table .td,
+#qos-ad .table .th {
+	font-family: inherit;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-app .table code {
+	font-family: var(--font-mono, monospace);
+}
+
+/* The label column is narrower than the markup's 33%, so a value sits by its label. */
+#qos-svc-tbl .td:first-child {
+	width: 22%;
+}
+
+#qos-cfg-sect .table,
+#qos-ad .table {
+	border-collapse: separate;
+	border-spacing: 0;
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+}
+
+#qos-cfg-sect .table .th,
+#qos-ad .table .th {
+	background: var(--qos-hd);
+}
+
+#qos-cfg-sect .table .th:first-child,
+#qos-ad .table .th:first-child {
+	border-top-left-radius: var(--qos-r);
+}
+
+#qos-cfg-sect .table .th:last-child,
+#qos-ad .table .th:last-child {
+	border-top-right-radius: var(--qos-r);
+}
+
+#qos-cfg-sect .table .tr:not(.cbi-section-table-titles):hover .td,
+#qos-ad .table .tr:not(.cbi-section-table-titles):hover .td {
+	background: var(--qos-hd);
+}
+
+/* Advanced descriptions step back from the headings. */
+#qos-ad .cbi-section-descr {
+	opacity: .75;
+}
+
+/* The buttons close a card; the theme's bottom margin and padding on the bar
+   left a blank band under them. */
+#qos-app .cbi-section > .cbi-page-actions {
+	margin-bottom: 0;
+	padding-bottom: 0;
 }
 
 /* Reference panels inside a section. */
