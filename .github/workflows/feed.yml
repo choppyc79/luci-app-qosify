@@ -72,6 +72,7 @@ jobs:
           FEEDNAME: qosify_luci
           PACKAGES: luci-app-qosify
           INDEX: 1
+          V: s
           KEY_BUILD: ${{ matrix.format == 'apk' && secrets.APK_SIGNING_KEY || secrets.USIGN_SECRET_KEY }}
 
       - name: Collect output
