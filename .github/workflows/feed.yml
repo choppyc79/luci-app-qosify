@@ -45,7 +45,13 @@ jobs:
           # while it indexes packages, so write the version in literally.
           v=$(sed -n 's/^VERSION="\(.*\)"/\1/p' qosify-luci.sh)
           [ -n "$v" ] || { echo "VERSION not found"; exit 1; }
-          sed "s/^PKG_VERSION:=.*/PKG_VERSION:=$v/" Makefile > luci-app-qosify/Makefile
+          # DEPENDS would make the SDK build qosify and its kernel modules from
+          # source. EXTRA_DEPENDS writes the same runtime dependencies into the
+          # package without building them.
+          sed -e "s/^PKG_VERSION:=.*/PKG_VERSION:=$v/" \
+              -e 's/^  DEPENDS:=+qosify +luci-base$/  EXTRA_DEPENDS:=qosify, luci-base/' \
+              Makefile > luci-app-qosify/Makefile
+          grep -n 'EXTRA_DEPENDS' luci-app-qosify/Makefile
           grep -n '^PKG_VERSION' luci-app-qosify/Makefile
           # The workspace is the feed root, and a Makefile there is read as a
           # package, which breaks the feed index. Only luci-app-qosify/ may stay.
