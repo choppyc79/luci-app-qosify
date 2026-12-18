@@ -13,7 +13,7 @@ jobs:
     name: ash / shellcheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install shellcheck and busybox
         run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck busybox-static
@@ -32,7 +32,7 @@ jobs:
     name: Version consistency
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: README and CHANGELOG match VERSION
         run: |
