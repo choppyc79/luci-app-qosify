@@ -47,6 +47,9 @@ jobs:
           [ -n "$v" ] || { echo "VERSION not found"; exit 1; }
           sed "s/^PKG_VERSION:=.*/PKG_VERSION:=$v/" Makefile > luci-app-qosify/Makefile
           grep -n '^PKG_VERSION' luci-app-qosify/Makefile
+          # The workspace is the feed root, and a Makefile there is read as a
+          # package, which breaks the feed index. Only luci-app-qosify/ may stay.
+          rm -f Makefile
 
       - name: Check signing key is present
         id: key
