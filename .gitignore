@@ -1,0 +1,15 @@
+# OpenWrt SDK / buildroot output
+/bin/
+/build_dir/
+/staging_dir/
+/tmp/
+/logs/
+*.ipk
+*.apk
+# Editors / OS
+*.swp
+*~
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

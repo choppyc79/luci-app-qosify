@@ -1,0 +1,5 @@
+# Scripts run on OpenWrt (BusyBox ash): CRLF line endings would break them,
+# so force LF whatever the contributor's Windows git autocrlf setting is.
+* text=auto eol=lf
+*.sh text eol=lf
+Makefile text eol=lf

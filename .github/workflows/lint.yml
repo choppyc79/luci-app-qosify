@@ -1,0 +1,42 @@
+name: Lint
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    name: ash / shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck and busybox
+        run: sudo apt-get update -q && sudo apt-get install -y -q shellcheck busybox-static
+
+      # OpenWrt runs BusyBox ash, so lint as POSIX sh (dash), not bash.
+      - name: shellcheck (POSIX sh)
+        run: shellcheck -s dash -S warning qosify-luci.sh
+
+      - name: Parse with BusyBox ash
+        run: busybox ash -n qosify-luci.sh
+
+      - name: No CRLF line endings
+        run: "! grep -Il $'\\r' qosify-luci.sh Makefile"
+
+  version:
+    name: Version consistency
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: README and CHANGELOG match VERSION
+        run: |
+          v=$(sed -n 's/^VERSION="\(.*\)"/\1/p' qosify-luci.sh)
+          [ -n "$v" ] || { echo "VERSION not found"; exit 1; }
+          grep -q "Current version: \*\*$v\*\*" README.md || { echo "README.md is not at $v"; exit 1; }
+          grep -q "^## v$v " CHANGELOG.md || { echo "CHANGELOG.md has no v$v entry"; exit 1; }
