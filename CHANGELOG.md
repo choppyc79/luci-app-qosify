@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.17 — 2026-12-18
+
+- **Overview and Advanced**: table headers have the same cell padding as the rows, so column titles no longer
+  sit against the box edge and line up with their columns
+
 ## v3.2.16 — 2026-12-18
 
 - **Overview and Advanced**: the Service, Files, Backup, Restore, Maintenance and Defaults tables use the theme's

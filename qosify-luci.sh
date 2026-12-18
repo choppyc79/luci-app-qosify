@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.16"
+VERSION="3.2.17"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 VIEW_DIR="/www/luci-static/resources/view/qosify"
@@ -3345,6 +3345,7 @@ JSEOF
 #qos-cfg-sect .table .th,
 #qos-ad .table .th {
 	background: var(--qos-hd);
+	padding: var(--qos-pad);
 }
 
 #qos-cfg-sect .table .th:first-child,
