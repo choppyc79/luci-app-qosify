@@ -1,0 +1,153 @@
+name: Package feed
+
+# Builds luci-app-qosify with the OpenWrt SDK and publishes signed apk and ipk
+# feeds to the gh-pages branch: dev -> /testing/, main -> /stable/.
+# Needs repo secrets APK_SIGNING_KEY and USIGN_SECRET_KEY (see feed/README.md);
+# the names must match exactly.
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - qosify-luci.sh
+      - Makefile
+      - .github/workflows/feed.yml
+      - .github/scripts/sdk-build.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: feed-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.format }} (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # luci-app-qosify is PKGARCH:=all, so one build per format is enough.
+          - format: ipk
+            arch: x86_64-openwrt-24.10
+          - format: apk
+            arch: x86_64-openwrt-25.12
+    steps:
+      - uses: actions/checkout@v4
+
+      # The SDK action treats the workspace as a feed: one directory per package.
+      - name: Stage package
+        run: |
+          mkdir -p luci-app-qosify
+          cp qosify-luci.sh luci-app-qosify/
+          # The Makefile reads the version from $(CURDIR), which is the SDK root
+          # while it indexes packages, so write the version in literally.
+          v=$(sed -n 's/^VERSION="\(.*\)"/\1/p' qosify-luci.sh)
+          [ -n "$v" ] || { echo "VERSION not found"; exit 1; }
+          # DEPENDS would make the SDK build qosify and its kernel modules from
+          # source. EXTRA_DEPENDS writes the same runtime dependencies into the
+          # package without building them.
+          sed -e "s/^PKG_VERSION:=.*/PKG_VERSION:=$v/" \
+              -e 's/^  DEPENDS:=+qosify +luci-base$/  EXTRA_DEPENDS:=qosify (>=0), luci-base (>=0)/' \
+              Makefile > luci-app-qosify/Makefile
+          grep -n 'EXTRA_DEPENDS' luci-app-qosify/Makefile
+          grep -n '^PKG_VERSION' luci-app-qosify/Makefile
+          # The workspace is the feed root, and a Makefile there is read as a
+          # package, which breaks the feed index. Only luci-app-qosify/ may stay.
+          rm -f Makefile
+
+      - name: Check signing key is present
+        id: key
+        env:
+          APK_KEY: ${{ secrets.APK_SIGNING_KEY }}
+          USIGN_KEY: ${{ secrets.USIGN_SECRET_KEY }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          if [ "$FORMAT" = apk ] && [ -n "$APK_KEY" ] || [ "$FORMAT" = ipk ] && [ -n "$USIGN_KEY" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No signing key for $FORMAT; building unsigned, not publishing"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The action-based SDK build indexes every default feed first and fails on
+      # unrelated Makefiles. The package only needs the bare SDK, so run that.
+      - name: Build with the OpenWrt SDK
+        env:
+          FORMAT: ${{ matrix.format }}
+          KEY: ${{ matrix.format == 'apk' && secrets.APK_SIGNING_KEY || secrets.USIGN_SECRET_KEY }}
+        run: |
+          mkdir -p out
+          chmod 777 out
+          docker run --rm -e FORMAT -e KEY \
+            -v "$PWD/luci-app-qosify:/pkgsrc:ro" \
+            -v "$PWD/.github/scripts:/scripts:ro" \
+            -v "$PWD/out:/out" \
+            "ghcr.io/openwrt/sdk:${{ matrix.arch }}" sh /scripts/sdk-build.sh
+
+      # bin/packages holds one index per directory, and most are empty. Take the
+      # package and the index that sits beside it.
+      - name: Collect output
+        run: |
+          mkdir -p collected
+          find out/packages -type f \( -name 'luci-app-qosify*.apk' -o -name 'luci-app-qosify*.ipk' \) |
+          while read -r pkg; do
+            d=$(dirname "$pkg")
+            cp "$pkg" collected/
+            for f in packages.adb Packages Packages.gz Packages.sig; do
+              [ ! -f "$d/$f" ] || cp "$d/$f" collected/
+            done
+          done
+          ls -l collected
+          [ -s collected/packages.adb ] || [ -s collected/Packages ] || { echo "index is empty"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feed-${{ matrix.format }}
+          path: collected/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to gh-pages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      HAVE_KEYS: ${{ secrets.APK_SIGNING_KEY != '' && secrets.USIGN_SECRET_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Publish channel
+        if: env.HAVE_KEYS == 'true'
+        env:
+          CHANNEL: ${{ github.ref_name == 'main' && 'stable' || 'testing' }}
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch --depth 1 origin gh-pages
+            git worktree add site FETCH_HEAD
+          else
+            git worktree add --orphan -b gh-pages site
+          fi
+          cd site
+          rm -rf "$CHANNEL"
+          mkdir -p "$CHANNEL/apk" "$CHANNEL/ipk" keys
+          cp ../artifacts/feed-apk/* "$CHANNEL/apk/"
+          cp ../artifacts/feed-ipk/* "$CHANNEL/ipk/"
+          cp ../feed/keys/* keys/
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to publish"; exit 0; fi
+          git commit -q -m "feed: publish $CHANNEL from ${GITHUB_SHA}" \
+            -m "Built by the Package feed workflow."
+          git push origin HEAD:refs/heads/gh-pages

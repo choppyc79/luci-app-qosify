@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-qosify
 PKG_VERSION:=$(shell sed -n 's/^VERSION="\(.*\)"/\1/p' $(CURDIR)/qosify-luci.sh)
-PKG_RELEASE:=2
+PKG_RELEASE:=3
 
 PKG_MAINTAINER:=Ash Clarke <clarkeaj@hotmail.co.uk>
 PKG_LICENSE:=MIT
@@ -35,13 +35,13 @@ endef
 # its target directories redirected into a staging root.
 define Build/Compile
 	( set -e; cd $(PKG_BUILD_DIR); \
-		R=$(PKG_BUILD_DIR)/root; rm -rf $$R; \
+		rm -rf $(PKG_BUILD_DIR)/root; \
 		. ./qosify-luci.sh >/dev/null; \
-		MENU_DIR=$$R/usr/share/luci/menu.d; \
-		ACL_DIR=$$R/usr/share/rpcd/acl.d; \
-		VIEW_DIR=$$R/www/luci-static/resources/view/qosify; \
-		STATUS_DIR=$$R/www/luci-static/resources/view/status/include; \
-		TPL_DIR=$$R/usr/share/qosify-luci; \
+		MENU_DIR=$(PKG_BUILD_DIR)/root/usr/share/luci/menu.d; \
+		ACL_DIR=$(PKG_BUILD_DIR)/root/usr/share/rpcd/acl.d; \
+		VIEW_DIR=$(PKG_BUILD_DIR)/root/www/luci-static/resources/view/qosify; \
+		STATUS_DIR=$(PKG_BUILD_DIR)/root/www/luci-static/resources/view/status/include; \
+		TPL_DIR=$(PKG_BUILD_DIR)/root/usr/share/qosify-luci; \
 		install_templates >/dev/null; \
 		install_menu >/dev/null; \
 		install_acl >/dev/null; \
