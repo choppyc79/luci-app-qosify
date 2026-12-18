@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.13"
+VERSION="3.2.17"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 VIEW_DIR="/www/luci-static/resources/view/qosify"
@@ -2008,15 +2008,14 @@ return view.extend({
 		}).finally(function(){self._cn=false;});
 	},
 
-	// The measure picks bytes or packets for the donuts, bars and shares; the
-	// tables keep both figures.
+	// The measure, in the Traffic by CAKE Tin title, picks bytes or packets for
+	// the donuts, bars and shares; the tables keep both figures.
 	tabCounters:function(){
 		var self=this;
 		return E('div',{'id':'qos-cn'},[
-			E('div',{'id':'qos-cn-measure'},[E('label',{'for':'qos-cn-unit'},_('Measure')),
+			sect([_('Traffic by CAKE Tin'),E('span',{'id':'qos-cn-measure'},[E('label',{'for':'qos-cn-unit'},_('Measure')),
 				E('select',{'id':'qos-cn-unit','class':'cbi-input-select','change':function(ev){self.cnPk=ev.target.value==='packets';self.redrawCounters();}},
-					[E('option',{'value':'bytes'},_('Bytes')),E('option',{'value':'packets'},_('Packets'))])]),
-			sect(_('Traffic by CAKE Tin'),E('div',{'id':'qos-cn-tins'},emP(_('Loading...'))),{'id':'qos-cn-tin-sect','style':'display:none'}),
+					[E('option',{'value':'bytes'},_('Bytes')),E('option',{'value':'packets'},_('Packets'))])])],E('div',{'id':'qos-cn-tins'},emP(_('Loading...'))),{'id':'qos-cn-tin-sect','style':'display:none'}),
 			sect(_('Traffic by Class'),[E('div',{'id':'qos-cn-msg'}),E('div',{'id':'qos-cn-bars'}),
 				E('p',{'id':'qos-cn-note','class':'qos-cn-info','style':'display:none'},[_('qosify reports packets only per class.')]),
 				E('div',{'id':'qos-cn-info'})]),
@@ -2277,12 +2276,12 @@ return view.extend({
 			grp.forEach(function(g){
 				var o={val:E('td',{'class':'td qn'}),share:E('td',{'class':'td qn'}),cls:[]};
 				c.grp.push(o);
-				trs.push(E('tr',{'class':'tr qos-grp'},[E('td',{'class':'td left'},[E('span',{'class':'qos-sw','style':'background:'+g.rows[0].color}),g.tin<0?'-':tinName(n,g.tin)]),
+				trs.push(E('tr',{'class':'tr qos-grp','style':'--qos-tin:'+g.rows[0].color},[E('td',{'class':'td left'},[E('span',{'class':'qos-sw','style':'background:'+g.rows[0].color}),g.tin<0?'-':tinName(n,g.tin)]),
 					E('td',{'class':'td qos-bar'}),o.val,o.share]));
 				g.rows.forEach(function(r){
 					var k={bar:E('div',{'style':'background:'+r.color}),val:E('td',{'class':'td qn'}),share:E('td',{'class':'td qn'})};
 					o.cls.push(k);
-					trs.push(E('tr',{'class':'tr qos-in'},[E('td',{'class':'td left'},[E('code',{},[r.name]),E('span',{'class':'qos-mk'},[' '+(r.mark||'')])]),
+					trs.push(E('tr',{'class':'tr qos-in','style':'--qos-tin:'+r.color},[E('td',{'class':'td left'},[E('span',{'class':'qos-nm'},[r.name]),E('span',{'class':'qos-mk'},[' '+(r.mark||'')])]),
 						E('td',{'class':'td qos-bar'},E('div',{'class':'cbi-progressbar'},k.bar)),k.val,k.share]));
 				});
 			});
@@ -3312,6 +3311,70 @@ JSEOF
 	white-space: nowrap;
 }
 
+/* Overview and Advanced tables take the theme's font like the Counters tables,
+   with paths left in monospace, and the Files and Advanced tables get the same
+   boxed, tinted header row and row highlight. */
+#qos-ov .table,
+#qos-ov .table .td,
+#qos-ov .table .th,
+#qos-ov .label,
+#qos-ad .table,
+#qos-ad .table .td,
+#qos-ad .table .th {
+	font-family: inherit;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-app .table code {
+	font-family: var(--font-mono, monospace);
+}
+
+/* The label column is narrower than the markup's 33%, so a value sits by its label. */
+#qos-svc-tbl .td:first-child {
+	width: 22%;
+}
+
+#qos-cfg-sect .table,
+#qos-ad .table {
+	border-collapse: separate;
+	border-spacing: 0;
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+}
+
+#qos-cfg-sect .table .th,
+#qos-ad .table .th {
+	background: var(--qos-hd);
+	padding: var(--qos-pad);
+}
+
+#qos-cfg-sect .table .th:first-child,
+#qos-ad .table .th:first-child {
+	border-top-left-radius: var(--qos-r);
+}
+
+#qos-cfg-sect .table .th:last-child,
+#qos-ad .table .th:last-child {
+	border-top-right-radius: var(--qos-r);
+}
+
+#qos-cfg-sect .table .tr:not(.cbi-section-table-titles):hover .td,
+#qos-ad .table .tr:not(.cbi-section-table-titles):hover .td {
+	background: var(--qos-hd);
+}
+
+/* Advanced descriptions step back from the headings. */
+#qos-ad .cbi-section-descr {
+	opacity: .75;
+}
+
+/* The buttons close a card; the theme's bottom margin and padding on the bar
+   left a blank band under them. */
+#qos-app .cbi-section > .cbi-page-actions {
+	margin-bottom: 0;
+	padding-bottom: 0;
+}
+
 /* Reference panels inside a section. */
 #qos-app details:not(.cbi-section) {
 	margin: var(--qos-gap) 0 0;
@@ -3522,12 +3585,22 @@ JSEOF
 	font-weight: 600;
 }
 
-/* The measure sits above the sections, at the right, as a plain select. */
+/* The measure sits at the right of the Traffic by CAKE Tin title, as a plain
+   select in the body font. */
+#qos-cn-tin-sect > h3 {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: .5em;
+}
+
 #qos-cn-measure {
 	display: flex;
-	justify-content: flex-end;
 	align-items: center;
 	gap: .5em;
+	font-size: 14px;
+	font-weight: normal;
 }
 
 #qos-cn-measure select {
@@ -3624,8 +3697,45 @@ JSEOF
    with their codepoints muted. The bars' column takes what the names and figures
    leave. */
 #qos-cn .qos-bar {
-	width: 100%;
+	width: 42%;
 	min-width: 4em;
+}
+
+/* Same face and figures as the Tin tables: the class table takes the theme's
+   font throughout, with class names in the normal weight and codepoints muted,
+   not the theme's monospace chip for <code>. */
+#qos-cn .qos-cls,
+#qos-cn .qos-cls .th,
+#qos-cn .qos-cls .td {
+	font-family: inherit;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-cn .qos-cls .qos-nm {
+	font-weight: 500;
+}
+
+#qos-cn .qos-cls .cbi-progressbar {
+	height: .55em;
+}
+
+/* A tin row opens its group with a stripe in the tin's colour, and the class
+   rows below carry a fainter one, so the eye can follow a tin down the table. */
+#qos-cn .qos-cls .qos-grp > .td:first-child {
+	box-shadow: inset 3px 0 0 var(--qos-tin);
+}
+
+#qos-cn .qos-cls .qos-grp .td {
+	font-weight: 600;
+}
+
+#qos-cn .qos-cls .qos-in > .td:first-child {
+	box-shadow: inset 3px 0 0 color-mix(in srgb, var(--qos-tin) 35%, transparent);
+}
+
+/* Shares are secondary to the counts, so they step back. */
+#qos-cn .qos-cls .qos-in > .td:last-child {
+	opacity: .7;
 }
 
 #qos-cn .qbox .qos-grp .td {
@@ -3828,7 +3938,7 @@ JSEOF
 		white-space: normal;
 	}
 
-	#qos-cn .qos-cls code {
+	#qos-cn .qos-cls .qos-nm {
 		overflow-wrap: anywhere;
 	}
 }

@@ -3,6 +3,30 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.17 — 2026-12-18
+
+- **Overview and Advanced**: table headers have the same cell padding as the rows, so column titles no longer
+  sit against the box edge and line up with their columns
+
+## v3.2.16 — 2026-12-18
+
+- **Overview and Advanced**: the Service, Files, Backup, Restore, Maintenance and Defaults tables use the theme's
+  font, not monospace, with file paths left in monospace; Files and the Advanced tables get a boxed, tinted
+  header row and a row highlight like the Counters tables; the Service label column is 22% wide, not 33%
+- The blank band under the buttons that close the quick settings, Config, Rules and Advanced cards is gone
+
+## v3.2.15 — 2026-12-18
+
+- **Counters**: the Measure select (bytes or packets) moved from above the page into the Traffic by CAKE Tin
+  title, at the right
+
+## v3.2.14 — 2026-12-18
+
+- **Counters → Traffic by Class**: set in the theme's own font like the Tin tables, not the monospace chip
+  around class names; the bars take 42% of the row instead of everything the figures leave, are thinner,
+  and each tin opens with a stripe in its colour that runs, fainter, down its classes; tin totals are
+  bold and shares step back
+
 ## v3.2.13 — 2026-12-18
 
 - **Package feed**: signed apk (25.12 and snapshots) and ipk (24.10 and older) feeds are built by GitHub Actions
