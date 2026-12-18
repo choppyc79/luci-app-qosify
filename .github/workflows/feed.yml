@@ -40,7 +40,13 @@ jobs:
       - name: Stage package
         run: |
           mkdir -p luci-app-qosify
-          cp Makefile qosify-luci.sh luci-app-qosify/
+          cp qosify-luci.sh luci-app-qosify/
+          # The Makefile reads the version from $(CURDIR), which is the SDK root
+          # while it indexes packages, so write the version in literally.
+          v=$(sed -n 's/^VERSION="\(.*\)"/\1/p' qosify-luci.sh)
+          [ -n "$v" ] || { echo "VERSION not found"; exit 1; }
+          sed "s/^PKG_VERSION:=.*/PKG_VERSION:=$v/" Makefile > luci-app-qosify/Makefile
+          grep -n '^PKG_VERSION' luci-app-qosify/Makefile
 
       - name: Check signing key is present
         id: key
