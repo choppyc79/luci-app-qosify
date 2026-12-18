@@ -39,17 +39,19 @@ the web server.
 ### Early-access feed
 
 Builds from `main` (`stable`) and `dev` (`testing`) are published as signed feeds, ahead of
-openwrt/luci. Replace `stable` with `testing` for the `dev` build.
+openwrt/luci. Replace `stable` with `testing` for the `dev` build. The `stable` feed has content
+once `dev` has been merged into `main`.
 
-On 25.12 and snapshots (apk):
+On 25.12 and snapshots (apk). The official feed carries a `luci-app-qosify` with a higher version
+number, so this feed is added with a tag and the package is installed from that tag:
 
 ```
 wget -O /etc/apk/keys/qosify-feed-apk.pem https://choppyc79.github.io/luci-app-qosify/keys/qosify-feed-apk.pem
-echo https://choppyc79.github.io/luci-app-qosify/stable/apk/packages.adb >> /etc/apk/repositories.d/customfeeds.list
-apk update && apk add luci-app-qosify
+echo "@qosify https://choppyc79.github.io/luci-app-qosify/stable/apk/packages.adb" >> /etc/apk/repositories.d/customfeeds.list
+apk update && apk add luci-app-qosify@qosify
 ```
 
-On 24.10 and older (opkg):
+On 24.10 and older (opkg), not yet tested on a router:
 
 ```
 wget -O /tmp/qosify-feed.pub https://choppyc79.github.io/luci-app-qosify/keys/qosify-feed-usign.pub
