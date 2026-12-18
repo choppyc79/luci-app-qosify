@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.17"
+VERSION="3.2.18"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 VIEW_DIR="/www/luci-static/resources/view/qosify"
@@ -3368,11 +3368,13 @@ JSEOF
 	opacity: .75;
 }
 
-/* The buttons close a card; the theme's bottom margin and padding on the bar
-   left a blank band under them. */
+/* The buttons close a card. A theme pads its action bar differently above and
+   below (Bootstrap draws a filled bar with the buttons at the foot), so the bar
+   takes the same padding on both sides and a margin of the app's gap. */
 #qos-app .cbi-section > .cbi-page-actions {
-	margin-bottom: 0;
-	padding-bottom: 0;
+	margin-bottom: var(--qos-gap);
+	padding-top: .6em;
+	padding-bottom: .6em;
 }
 
 /* Reference panels inside a section. */

@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.18 — 2026-12-19
+
+- The button bars that close the quick settings, Config, Rules and Advanced cards take equal padding above and
+  below, so Save & Apply no longer sits at the foot of Bootstrap's filled bar. 3.2.16 had zeroed the bottom padding
+
 ## v3.2.17 — 2026-12-18
 
 - **Overview and Advanced**: table headers have the same cell padding as the rows, so column titles no longer
