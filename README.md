@@ -8,7 +8,7 @@ on one page under **Network → qosify**: turn shaping on, set your bandwidth, e
 classification rules, and watch what qosify is doing. Every setting is a real qosify option —
 nothing is added on top.
 
-Current version: **3.2.18** — see [CHANGELOG.md](CHANGELOG.md).
+Current version: **3.2.19** — see [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
@@ -68,7 +68,7 @@ opkg update && opkg install luci-app-qosify
 | `files` | Write the app files only — no packages, no restarts (for ImageBuilder) |
 | `reset` | Put both config files back to qosify defaults and restart qosify |
 | `uninstall` | Remove the app, qosify and both configs, plus the `clsact` and `ifb-dns` qosify leaves behind |
-| `migrate` | Switch to the `luci-app-qosify` package, keeping both config files; restores the script install if the package is not available |
+| `migrate [package files…]` | Switch to the packaged app and keep all configs. With no package files, install the app from the configured feeds. Restore the script install if the app package cannot be installed. |
 
 `install`, `files`, `uninstall` and `reset` refuse to run when the app is installed as a package —
 use apk/opkg for it then.
@@ -103,7 +103,7 @@ also send a reload and wait for it, so the page shows the new state straight awa
   how many interfaces are shaping, and one row per interface or device with its ingress and egress.
 - **Service bar** — Autostart, Start, Restart, Reload, Reload Rules and Stop. **Reload** re-sends
   the whole config; **Reload Rules** only re-reads the rule files, which is all a rules edit needs.
-- **Files** — both config files with their validity, size and last change.
+- **Files** — the UCI config and all rule files, with their status, size and last change.
 - **Quick settings** — edits one interface or device section directly, in four tabs:
   - **Basic**: QoS Enabled, interface or device name, upload/download bandwidth, queueing mode
     (`diffserv4` by default)
@@ -135,8 +135,12 @@ values qosify accepts and the defaults it uses when a key is missing.
 
 ### Rules
 
-An editor for `/etc/qosify/00-defaults.conf`, the file that decides which traffic gets which DSCP
-class. **Quick Add** builds one rule at a time for any match qosify supports: TCP/UDP ports and
+The file selector lists the existing `/etc/qosify/*.conf` files and opens `00-defaults.conf` first
+when present. Switching files and refreshing the page status preserve each file's draft during
+the current page session. **Save & Apply** checks the selected file for changes on disk. Files
+outside the saved UCI `list defaults` can be edited and show a warning.
+
+**Quick Add** builds one rule at a time for any match qosify supports: TCP/UDP ports and
 ranges, IPv4/IPv6 addresses, `dns:` patterns and regex, and `dns_c:` CNAME matches, with an "only
 if unset" option for the `+` prefix. Rules are checked the way qosify reads them: ports 1–65534
 (1–65535 from `b3ee50e`),
@@ -182,7 +186,12 @@ qosify is stopped the tab is cleared rather than showing stale numbers.
 
 ### Advanced
 
-- **Backup** — download either config file.
+- **Backup** — download a saved file individually or download all configs as a ZIP. The ZIP
+  contains `etc/config/qosify` and every regular `etc/qosify/*.conf` file, including those
+  outside `list defaults`. Downloads are available in read-only sessions and use the saved bytes.
+  File access requires regular files with a single hard link in the standard root-owned
+  directories. A filename containing a backslash produces a ZIP error because some
+  extractors interpret it as a directory separator.
 - **Restore** — upload a replacement file (64 KB max, checked before it is applied).
 - **Maintenance** — **Check Devices** picks up a device that appeared after qosify started, without
   a restart.
@@ -216,7 +225,8 @@ so the app and every mapping file survive sysupgrade, attended sysupgrade and ow
 
 ## Custom firmware
 
-**ImageBuilder:** add `qosify` to your package list, put the installer in `files/root/`, and add
+**ImageBuilder:** add `qosify rpcd-mod-ucode ucode-mod-fs ucode-mod-uci` to your package list, put
+the installer in `files/root/`, and add
 `files/etc/uci-defaults/99-qosify-luci`:
 
 ```
@@ -244,12 +254,14 @@ Translations are done on Weblate and ship as
 | Path | Purpose |
 | --- | --- |
 | `/etc/config/qosify` | qosify config — defaults, classes, interfaces, devices |
-| `/etc/qosify/00-defaults.conf` | Classification rules |
+| `/etc/qosify/*.conf` | Classification rules |
 | `/www/luci-static/resources/view/qosify/main.js` | The page |
+| `/www/luci-static/resources/view/qosify/zip.js` | Browser ZIP writer |
 | `/www/luci-static/resources/view/qosify/qosify.css` | Its stylesheet |
 | `/www/luci-static/resources/view/status/include/75_qosify.js` | The Status → Overview card |
 | `/usr/share/luci/menu.d/luci-app-qosify.json` | Menu entry |
 | `/usr/share/rpcd/acl.d/luci-app-qosify.json` | Access rights |
+| `/usr/share/rpcd/ucode/qosify-files` | Config file RPC |
 | `/usr/share/qosify-luci/` | Default configs and the cleanup helper |
 | `/lib/upgrade/keep.d/luci-app-qosify` | Sysupgrade keep list (installer only) |
 
