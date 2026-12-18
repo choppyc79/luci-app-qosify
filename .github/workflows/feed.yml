@@ -81,7 +81,7 @@ jobs:
           mkdir -p out
           chmod 777 out
           docker run --rm -e FORMAT -e KEY \
-            -v "$PWD/luci-app-qosify:/builder/package/luci-app-qosify:ro" \
+            -v "$PWD/luci-app-qosify:/pkgsrc:ro" \
             -v "$PWD/.github/scripts:/scripts:ro" \
             -v "$PWD/out:/out" \
             "ghcr.io/openwrt/sdk:${{ matrix.arch }}" sh /scripts/sdk-build.sh
