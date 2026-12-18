@@ -68,7 +68,7 @@ opkg update && opkg install luci-app-qosify
 | `files` | Write the app files only — no packages, no restarts (for ImageBuilder) |
 | `reset` | Put both config files back to qosify defaults and restart qosify |
 | `uninstall` | Remove the app, qosify and both configs, plus the `clsact` and `ifb-dns` qosify leaves behind |
-| `migrate [package files…]` | Switch to the packaged app and keep all configs. With no package files, install the app from the configured feeds. Restore the script install if the app package cannot be installed. |
+| `migrate` | Switch to the `luci-app-qosify` package, keeping both config files; restores the script install if the package is not available |
 
 `install`, `files`, `uninstall` and `reset` refuse to run when the app is installed as a package —
 use apk/opkg for it then.

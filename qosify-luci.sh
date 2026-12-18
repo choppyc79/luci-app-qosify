@@ -4608,18 +4608,10 @@ migrate_pkg() {
 	echo "[*] Installing luci-app-qosify..."
 	if command -v apk >/dev/null 2>&1; then
 		apk update >/dev/null 2>&1
-		if [ "$#" -gt 0 ]; then
-			apk add --allow-untrusted "$@"
-		else
-			apk add luci-app-qosify
-		fi
+		apk add luci-app-qosify
 	elif command -v opkg >/dev/null 2>&1; then
 		opkg update >/dev/null 2>&1
-		if [ "$#" -gt 0 ]; then
-			opkg install "$@"
-		else
-			opkg install luci-app-qosify
-		fi
+		opkg install luci-app-qosify
 	else
 		echo "[ERROR] No supported package manager"
 	fi
@@ -4636,10 +4628,10 @@ migrate_pkg() {
 	echo "[*] Refresh your browser (Ctrl+F5)."
 }
 
-case "${1-}" in
+case "$1" in
 	install) install_all ;;
 	uninstall) uninstall_all ;;
-	migrate) shift; migrate_pkg "$@" ;;
+	migrate) migrate_pkg ;;
 	reset) not_pkg; install_templates; force_defaults; qosify_apply ;;
 	files) install_files ;;
 	*) echo "Usage: $0 {install|uninstall|migrate|reset|files}" ;;
