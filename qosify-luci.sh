@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.14"
+VERSION="3.2.15"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 VIEW_DIR="/www/luci-static/resources/view/qosify"
@@ -2008,15 +2008,14 @@ return view.extend({
 		}).finally(function(){self._cn=false;});
 	},
 
-	// The measure picks bytes or packets for the donuts, bars and shares; the
-	// tables keep both figures.
+	// The measure, in the Traffic by CAKE Tin title, picks bytes or packets for
+	// the donuts, bars and shares; the tables keep both figures.
 	tabCounters:function(){
 		var self=this;
 		return E('div',{'id':'qos-cn'},[
-			E('div',{'id':'qos-cn-measure'},[E('label',{'for':'qos-cn-unit'},_('Measure')),
+			sect([_('Traffic by CAKE Tin'),E('span',{'id':'qos-cn-measure'},[E('label',{'for':'qos-cn-unit'},_('Measure')),
 				E('select',{'id':'qos-cn-unit','class':'cbi-input-select','change':function(ev){self.cnPk=ev.target.value==='packets';self.redrawCounters();}},
-					[E('option',{'value':'bytes'},_('Bytes')),E('option',{'value':'packets'},_('Packets'))])]),
-			sect(_('Traffic by CAKE Tin'),E('div',{'id':'qos-cn-tins'},emP(_('Loading...'))),{'id':'qos-cn-tin-sect','style':'display:none'}),
+					[E('option',{'value':'bytes'},_('Bytes')),E('option',{'value':'packets'},_('Packets'))])])],E('div',{'id':'qos-cn-tins'},emP(_('Loading...'))),{'id':'qos-cn-tin-sect','style':'display:none'}),
 			sect(_('Traffic by Class'),[E('div',{'id':'qos-cn-msg'}),E('div',{'id':'qos-cn-bars'}),
 				E('p',{'id':'qos-cn-note','class':'qos-cn-info','style':'display:none'},[_('qosify reports packets only per class.')]),
 				E('div',{'id':'qos-cn-info'})]),
@@ -3522,12 +3521,22 @@ JSEOF
 	font-weight: 600;
 }
 
-/* The measure sits above the sections, at the right, as a plain select. */
+/* The measure sits at the right of the Traffic by CAKE Tin title, as a plain
+   select in the body font. */
+#qos-cn-tin-sect > h3 {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: .5em;
+}
+
 #qos-cn-measure {
 	display: flex;
-	justify-content: flex-end;
 	align-items: center;
 	gap: .5em;
+	font-size: 14px;
+	font-weight: normal;
 }
 
 #qos-cn-measure select {

@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.15 — 2026-12-18
+
+- **Counters**: the Measure select (bytes or packets) moved from above the page into the Traffic by CAKE Tin
+  title, at the right
+
 ## v3.2.14 — 2026-12-18
 
 - **Counters → Traffic by Class**: set in the theme's own font like the Tin tables, not the monospace chip
