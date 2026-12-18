@@ -71,28 +71,33 @@ jobs:
             echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The action-based SDK build indexes every default feed first and fails on
+      # unrelated Makefiles. The package only needs the bare SDK, so run that.
       - name: Build with the OpenWrt SDK
-        uses: openwrt/gh-action-sdk@v10
         env:
-          ARCH: ${{ matrix.arch }}
-          FEEDNAME: qosify_luci
-          PACKAGES: luci-app-qosify
-          INDEX: 1
-          V: s
-          KEY_BUILD: ${{ matrix.format == 'apk' && secrets.APK_SIGNING_KEY || secrets.USIGN_SECRET_KEY }}
+          FORMAT: ${{ matrix.format }}
+          KEY: ${{ matrix.format == 'apk' && secrets.APK_SIGNING_KEY || secrets.USIGN_SECRET_KEY }}
+        run: |
+          mkdir -p out
+          chmod 777 out
+          docker run --rm -e FORMAT -e KEY \
+            -v "$PWD/luci-app-qosify:/builder/package/luci-app-qosify:ro" \
+            -v "$PWD/.github/scripts:/scripts:ro" \
+            -v "$PWD/out:/out" \
+            "ghcr.io/openwrt/sdk:${{ matrix.arch }}" sh /scripts/sdk-build.sh
 
       - name: Collect output
         run: |
-          mkdir -p out
-          find bin/packages -type f \( -name 'luci-app-qosify*.apk' -o -name 'luci-app-qosify*.ipk' \
+          mkdir -p collected
+          find out/packages -type f \( -name 'luci-app-qosify*.apk' -o -name 'luci-app-qosify*.ipk' \
             -o -name 'packages.adb' -o -name 'Packages' -o -name 'Packages.gz' -o -name 'Packages.sig' \) \
-            -exec cp {} out/ \;
-          ls -l out
+            -exec cp {} collected/ \;
+          ls -l collected
 
       - uses: actions/upload-artifact@v4
         with:
           name: feed-${{ matrix.format }}
-          path: out/
+          path: collected/
           if-no-files-found: error
 
   publish:
