@@ -3,6 +3,13 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.14 — 2026-12-18
+
+- **Counters → Traffic by Class**: set in the theme's own font like the Tin tables, not the monospace chip
+  around class names; the bars take 42% of the row instead of everything the figures leave, are thinner,
+  and each tin opens with a stripe in its colour that runs, fainter, down its classes; tin totals are
+  bold and shares step back
+
 ## v3.2.13 — 2026-12-18
 
 - **Package feed**: signed apk (25.12 and snapshots) and ipk (24.10 and older) feeds are built by GitHub Actions

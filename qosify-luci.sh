@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.13"
+VERSION="3.2.14"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 VIEW_DIR="/www/luci-static/resources/view/qosify"
@@ -2277,12 +2277,12 @@ return view.extend({
 			grp.forEach(function(g){
 				var o={val:E('td',{'class':'td qn'}),share:E('td',{'class':'td qn'}),cls:[]};
 				c.grp.push(o);
-				trs.push(E('tr',{'class':'tr qos-grp'},[E('td',{'class':'td left'},[E('span',{'class':'qos-sw','style':'background:'+g.rows[0].color}),g.tin<0?'-':tinName(n,g.tin)]),
+				trs.push(E('tr',{'class':'tr qos-grp','style':'--qos-tin:'+g.rows[0].color},[E('td',{'class':'td left'},[E('span',{'class':'qos-sw','style':'background:'+g.rows[0].color}),g.tin<0?'-':tinName(n,g.tin)]),
 					E('td',{'class':'td qos-bar'}),o.val,o.share]));
 				g.rows.forEach(function(r){
 					var k={bar:E('div',{'style':'background:'+r.color}),val:E('td',{'class':'td qn'}),share:E('td',{'class':'td qn'})};
 					o.cls.push(k);
-					trs.push(E('tr',{'class':'tr qos-in'},[E('td',{'class':'td left'},[E('code',{},[r.name]),E('span',{'class':'qos-mk'},[' '+(r.mark||'')])]),
+					trs.push(E('tr',{'class':'tr qos-in','style':'--qos-tin:'+r.color},[E('td',{'class':'td left'},[E('span',{'class':'qos-nm'},[r.name]),E('span',{'class':'qos-mk'},[' '+(r.mark||'')])]),
 						E('td',{'class':'td qos-bar'},E('div',{'class':'cbi-progressbar'},k.bar)),k.val,k.share]));
 				});
 			});
@@ -3624,8 +3624,45 @@ JSEOF
    with their codepoints muted. The bars' column takes what the names and figures
    leave. */
 #qos-cn .qos-bar {
-	width: 100%;
+	width: 42%;
 	min-width: 4em;
+}
+
+/* Same face and figures as the Tin tables: the class table takes the theme's
+   font throughout, with class names in the normal weight and codepoints muted,
+   not the theme's monospace chip for <code>. */
+#qos-cn .qos-cls,
+#qos-cn .qos-cls .th,
+#qos-cn .qos-cls .td {
+	font-family: inherit;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-cn .qos-cls .qos-nm {
+	font-weight: 500;
+}
+
+#qos-cn .qos-cls .cbi-progressbar {
+	height: .55em;
+}
+
+/* A tin row opens its group with a stripe in the tin's colour, and the class
+   rows below carry a fainter one, so the eye can follow a tin down the table. */
+#qos-cn .qos-cls .qos-grp > .td:first-child {
+	box-shadow: inset 3px 0 0 var(--qos-tin);
+}
+
+#qos-cn .qos-cls .qos-grp .td {
+	font-weight: 600;
+}
+
+#qos-cn .qos-cls .qos-in > .td:first-child {
+	box-shadow: inset 3px 0 0 color-mix(in srgb, var(--qos-tin) 35%, transparent);
+}
+
+/* Shares are secondary to the counts, so they step back. */
+#qos-cn .qos-cls .qos-in > .td:last-child {
+	opacity: .7;
 }
 
 #qos-cn .qbox .qos-grp .td {
@@ -3828,7 +3865,7 @@ JSEOF
 		white-space: normal;
 	}
 
-	#qos-cn .qos-cls code {
+	#qos-cn .qos-cls .qos-nm {
 		overflow-wrap: anywhere;
 	}
 }
