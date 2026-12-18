@@ -3,6 +3,14 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.13 — 2026-12-18
+
+- **Package feed**: signed apk (25.12 and snapshots) and ipk (24.10 and older) feeds are built by GitHub Actions
+  and published to GitHub Pages. `main` feeds `stable`, `dev` feeds `testing`. The README has the install steps,
+  including the `@qosify` tag apk needs to prefer this feed over the official one
+- Package Makefile: `Build/Compile` no longer relies on a shell variable that 24.10 expanded away; `PKG_RELEASE` 3
+- `dns_q:` hint text says qosify accepts it (upstream qosify already does), not just the fork
+
 ## v3.2.12 — 2026-12-18
 
 - **Quick Add** offers `dns_q:` and `dns_q:/<regex>`, the mapping prefix choppyc79/qosify accepts besides `dns:` and
