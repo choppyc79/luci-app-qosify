@@ -2,7 +2,8 @@ name: Package feed
 
 # Builds luci-app-qosify with the OpenWrt SDK and publishes signed apk and ipk
 # feeds to the gh-pages branch: dev -> /testing/, main -> /stable/.
-# Needs repo secrets APK_SIGNING_KEY and USIGN_SECRET_KEY (see feed/README.md).
+# Needs repo secrets APK_SIGNING_KEY and USIGN_SECRET_KEY (see feed/README.md);
+# the names must match exactly.
 
 on:
   push:
