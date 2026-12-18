@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.12"
+VERSION="3.2.13"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 VIEW_DIR="/www/luci-static/resources/view/qosify"
@@ -1667,7 +1667,7 @@ return view.extend({
 				['dns:<pattern>',_('fnmatch() pattern supporting * and ? as wildcard characters')],
 				['dns:/<regex>',_('POSIX.2 extended regular expression for matching hostnames. Only works if dns lookups are passed to qosify via the add_dns_host ubus call.')],
 				['dns_c:...',_('Like dns:... but only matches cname entries')],
-				['dns_q:...',_('Like dns:... but for the queried name (fork accepts it; not in the qosify README)')],
+				['dns_q:...',_('Like dns:... but for the queried name (accepted by qosify, but not in its README)')],
 				['+<dscp>',_('Only override the DSCP value if it is zero')]
 			]),
 			this.classRef('qos-cls-ru')])
