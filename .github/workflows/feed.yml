@@ -88,13 +88,21 @@ jobs:
             -v "$PWD/out:/out" \
             "ghcr.io/openwrt/sdk:${{ matrix.arch }}" sh /scripts/sdk-build.sh
 
+      # bin/packages holds one index per directory, and most are empty. Take the
+      # package and the index that sits beside it.
       - name: Collect output
         run: |
           mkdir -p collected
-          find out/packages -type f \( -name 'luci-app-qosify*.apk' -o -name 'luci-app-qosify*.ipk' \
-            -o -name 'packages.adb' -o -name 'Packages' -o -name 'Packages.gz' -o -name 'Packages.sig' \) \
-            -exec cp {} collected/ \;
+          find out/packages -type f \( -name 'luci-app-qosify*.apk' -o -name 'luci-app-qosify*.ipk' \) |
+          while read -r pkg; do
+            d=$(dirname "$pkg")
+            cp "$pkg" collected/
+            for f in packages.adb Packages Packages.gz Packages.sig; do
+              [ ! -f "$d/$f" ] || cp "$d/$f" collected/
+            done
+          done
           ls -l collected
+          [ -s collected/packages.adb ] || [ -s collected/Packages ] || { echo "index is empty"; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
