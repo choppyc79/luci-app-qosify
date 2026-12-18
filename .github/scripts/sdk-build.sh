@@ -9,6 +9,9 @@ set -eu
 
 cd /builder
 
+# Some SDK images only ship setup.sh, which downloads and unpacks the SDK.
+[ ! -f setup.sh ] || bash setup.sh
+
 [ -n "${KEY:-}" ] || { echo "KEY is empty: add the signing secret" >&2; exit 1; }
 
 case "$FORMAT" in
