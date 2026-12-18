@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.12 — 2026-12-18
+
+- **Quick Add** offers `dns_q:` and `dns_q:/<regex>`, the mapping prefix choppyc79/qosify accepts besides `dns:` and
+  `dns_c:`
+
 ## v3.2.11 — 2026-11-06
 
 `dev` 3.2.7–3.2.11 merged into main on 2026-11-07. The package changes went upstream in #9190,
