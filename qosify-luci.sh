@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.32"
+VERSION="3.2.33"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -2267,7 +2267,10 @@ return view.extend({
 			}});
 			return [E('code',{},path),status,entries,st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-',
 				E('span',{'class':'qos-facts'},[
-					btn(on?_('Active'):_('Make active'),'cbi-button-action',!rules||on||!known,function(){return self.useRuleFile(name);}),
+					// Only a rules file in /etc/qosify can be active; the config row keeps an
+					// empty slot so the other buttons stay in their columns.
+					rules?btn(on?_('Active'):_('Make active'),'cbi-button-action',on||!known,function(){return self.useRuleFile(name);}):
+						E('span',{'class':'qos-fbtn qos-fgap','aria-hidden':'true'}),
 					self.dlBtn(name),
 					fi,btn(_('Upload'),'',!canUp,function(){fi.click();}),
 					btn(_('Delete'),'cbi-button-negative',!rules||name===DEFAULT_RULES,function(){return self.deleteRuleFile(name);})
@@ -4224,6 +4227,10 @@ JSEOF
 #qos-ad-bk .qos-facts {
 	display: inline-flex;
 	gap: .4em;
+}
+
+#qos-ad-bk .qos-fgap {
+	visibility: hidden;
 }
 
 #qos-ad-bk .qos-fbtn {

@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.33 — 2026-12-19
+
+- **Advanced**: Make active shows only on the rules files in `/etc/qosify`; the `/etc/config/qosify` row leaves an
+  empty slot, so the Download, Upload and Delete buttons stay in line.
+
 ## v3.2.32 — 2026-12-19
 
 - **Footstrap**: the Rules file select sits beside its label instead of at the far right of the box. Footstrap
