@@ -3,6 +3,16 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.35 — 2026-12-19
+
+- **Advanced**: Make active now also replaces an `option defaults` line, quoted names such as `config 'defaults'`,
+  and the `defaults` of a second defaults section. Before, those kept the old glob and qosify still loaded every
+  rules file.
+- **Advanced**: Upload & Apply with both the config and `00-defaults.conf` keeps the rule set the uploaded config
+  names. Only an upload of `00-defaults.conf` on its own makes it the only active file.
+- **Service**: Start, Stop and Restart are judged by whether qosify is running afterwards, not by the init
+  script's exit code. On 24.10 a start that worked could exit 1, show an error and skip the config push.
+
 ## v3.2.34 — 2026-12-19
 
 - **Advanced**: Upload on a row now picks the file and shows it on that row (× removes it); Upload & Apply under
