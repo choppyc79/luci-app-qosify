@@ -1,0 +1,28 @@
+name: Source branch
+
+# main only takes pull requests from this repository's dev branch.
+# Contributors open their PRs against dev (see CONTRIBUTING.md).
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  source-branch:
+    name: Source branch
+    runs-on: ubuntu-latest
+    steps:
+      - name: PRs into main must come from dev
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REPO" = "$THIS_REPO" ] && [ "$HEAD_REF" = dev ]; then
+            echo "OK: dev -> main"
+            exit 0
+          fi
+          echo "::error title=Wrong target branch::This PR is from $HEAD_REPO:$HEAD_REF. main only accepts PRs from $THIS_REPO:dev. Please change the base branch of your PR to dev (Edit, next to the PR title). See CONTRIBUTING.md."
+          exit 1
