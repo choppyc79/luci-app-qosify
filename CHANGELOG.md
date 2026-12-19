@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.22 — 2026-12-19
+
+- **Rules**: the Rules file select opens on the active rule set, so it matches the Overview instead of
+  starting on `00-defaults.conf`.
+
 ## v3.2.21 — 2026-12-19
 
 - **Rules**: a new box under the Rules file select, ticked by default, makes the file you save the active rule set.
