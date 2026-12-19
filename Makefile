@@ -6,6 +6,7 @@ PKG_RELEASE:=3
 
 PKG_MAINTAINER:=Ash Clarke <clarkeaj@hotmail.co.uk>
 PKG_LICENSE:=MIT
+PKG_LICENSE_FILES:=LICENSE
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -25,7 +26,7 @@ endef
 
 define Build/Prepare
 	mkdir -p $(PKG_BUILD_DIR)
-	$(CP) ./qosify-luci.sh $(PKG_BUILD_DIR)/
+	$(CP) ./qosify-luci.sh ./LICENSE $(PKG_BUILD_DIR)/
 endef
 
 define Build/Configure
