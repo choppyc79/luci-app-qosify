@@ -3,6 +3,13 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.26 — 2026-12-19
+
+- **Advanced**: a new Rules files section lists every file in `/etc/qosify` with Make active and Delete buttons.
+  Make active points `list defaults` at that file; Delete removes the file after a confirmation. `00-defaults.conf`
+  cannot be deleted, and deleting the only active file switches back to it first. The rpcd plugin gains a
+  `delete` method, limited to rules files other than `00-defaults.conf`, and the write ACL lists it.
+
 ## v3.2.25 — 2026-12-19
 
 - **Advanced**: Reset to defaults now loads only `00-defaults.conf`. It used to restore the template's

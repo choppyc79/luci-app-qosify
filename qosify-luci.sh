@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.25"
+VERSION="3.2.26"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -364,7 +364,7 @@ install_acl() {
 			"ubus": {
 				"qosify": [ "reload", "check_devices", "add", "remove" ],
 				"uci": [ "revert" ],
-				"qosify.files": [ "write", "restore" ],
+				"qosify.files": [ "write", "restore", "delete" ],
 				"file": [ "exec" ]
 			},
 			"uci": [ "qosify" ],
@@ -543,12 +543,26 @@ function writeConfig(request, restore) {
 	return { saved: true };
 }
 
+function deleteRule(request) {
+	const name = request.args.name;
+	if (!safeDirectory('/etc') || !ruleName(name) || name == defaultRules ||
+	    !safeDirectory(rulesDir))
+		exit(UBUS_STATUS_INVALID_ARGUMENT);
+	const path = rulesDir + '/' + name;
+	if (!regular(lstat(path)))
+		exit(UBUS_STATUS_NOT_FOUND);
+	if (!unlink(path))
+		exit(UBUS_STATUS_UNKNOWN_ERROR);
+	return { deleted: true };
+}
+
 return {
 	'qosify.files': {
 		list: { call: listFiles },
 		read: { args: { name: '' }, call: readConfig },
 		write: { args: { name: '', data: '', expected: '' }, call: request => writeConfig(request, false) },
-		restore: { args: { name: '', data: '' }, call: request => writeConfig(request, true) }
+		restore: { args: { name: '', data: '' }, call: request => writeConfig(request, true) },
+		delete: { args: { name: '' }, call: deleteRule }
 	}
 };
 UCODE
@@ -847,6 +861,7 @@ var callUciRevert=rpc.declare({
 var callFilesList=rpc.declare({object:'qosify.files',method:'list',reject:true});
 var callFileRead=rpc.declare({object:'qosify.files',method:'read',params:['name'],reject:true,nobatch:true});
 var callFileWrite=rpc.declare({object:'qosify.files',method:'write',params:['name','data','expected'],reject:true});
+var callFileDelete=rpc.declare({object:'qosify.files',method:'delete',params:['name'],reject:true});
 var callFileRestore=rpc.declare({object:'qosify.files',method:'restore',params:['name','data'],reject:true});
 
 function configPath(name){return name==='qosify'?UCI_PATH:RULES_DIR+name;}
@@ -2156,6 +2171,10 @@ return view.extend({
 					}},_('Download all configs (.zip)'))
 				])
 			],{'class':'qos-box','id':'qos-ad-bk'}),
+			sect(_('Rules files'),[
+				sdesc(_('Choose which file in /etc/qosify qosify loads, or delete one. %s is kept.').format(DEFAULT_RULES)),
+				E('div',{'id':'qos-ad-rules-tbl'},[self.manageTable(ctx.files)])
+			],box),
 			sect(_('Restore'),[
 				sdesc(_('The selected files replace the ones on the router and qosify is reloaded.')),
 				gridTable([_('File'),_('Upload')],[
@@ -2193,6 +2212,63 @@ return view.extend({
 		}
 		return gridTable([_('File'),_('Size'),_('Modified'),_('Download')],
 			[row('qosify',index&&index.config)].concat(index?index.files.map(function(file){return row(file.name,file);}):[]));
+	},
+
+	manageTable:function(index){
+		var self=this,act=activeRuleNames(index)||[];
+		if(!index||!index.files.length)return sdesc(_('No rules files found in /etc/qosify.'));
+		return gridTable([_('File'),_('Status'),_('Actions')],index.files.map(function(file){
+			var on=act.indexOf(file.name)>=0,acts=[];
+			acts.push(E('button',{'class':'cbi-button cbi-button-action','disabled':on||self.readonly,
+				'click':function(){return self.useRuleFile(file.name);}},on?_('Active'):_('Make active')));
+			if(file.name!==DEFAULT_RULES)acts.push(' ',E('button',{'class':'cbi-button cbi-button-negative','disabled':self.readonly,
+				'click':function(){return self.deleteRuleFile(file.name);}},_('Delete')));
+			return [E('code',{},RULES_DIR+file.name),
+				activeRuleNames(index)==null?badge('warning',_('Unknown')):on?badge('success',_('Active')):badge('warning',_('Not active')),
+				E('span',{},acts)];
+		}));
+	},
+
+	useRuleFile:function(name){
+		var self=this;
+		self.lock();
+		ui.showModal(_('Saving'),[E('p',{},_('Switching the active rule set and reloading qosify...'))]);
+		return self.activateRules(name).then(function(){
+			return self.applyService();
+		}).then(function(){
+			ui.hideModal();
+			notify(_('%s is now the active rule set.').format(name),'info');
+		}).catch(function(e){
+			ui.hideModal();
+			notify(_('Could not switch rule set: %s').format(e),'danger');
+		}).then(function(){return self.refreshOverview();}).finally(function(){self.unlock();});
+	},
+
+	// The default file is never deleted, so deleting the only active file falls back
+	// to it first and qosify is never left pointing at nothing.
+	deleteRuleFile:function(name){
+		var self=this;
+		return confirmDialog(_('Delete rules file'),
+			_('%s is deleted from the router and cannot be restored. Download it first if you need a copy.').format(RULES_DIR+name),
+			_('Delete'),true).then(function(go){
+			if(!go)return null;
+			var a=activeRuleNames(self.ruleFiles)||[];
+			self.lock();
+			ui.showModal(_('Deleting'),[E('p',{},_('Deleting %s and reloading qosify...').format(name))]);
+			return Promise.resolve(a.length===1&&a[0]===name?self.activateRules(DEFAULT_RULES):null).then(function(){
+				return callFileDelete(name);
+			}).then(function(){
+				self.ruleDrafts.delete(name);
+				RULE_COUNTS.delete(name);
+				return self.applyService();
+			}).then(function(){
+				ui.hideModal();
+				notify(_('%s deleted.').format(name),'info');
+			}).catch(function(e){
+				ui.hideModal();
+				notify(_('Could not delete %s: %s').format(name,e),'danger');
+			}).then(function(){return self.refreshOverview();}).finally(function(){self.unlock();});
+		});
 	},
 
 	downloadBlob:function(b,name){
@@ -3231,6 +3307,8 @@ return view.extend({
 		}
 		var backup=$('qos-backup-files');
 		if(backup)dom.content(backup,self.backupTable(index));
+		var manage=$('qos-ad-rules-tbl');
+		if(manage)dom.content(manage,self.manageTable(index));
 		if(self.ruleName&&self.ruleName!==previous)return self.loadRule(self.ruleName);
 		self.renderRuleEditor(self.ruleName!==previous);
 		return Promise.resolve();
