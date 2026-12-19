@@ -51,7 +51,7 @@ jobs:
           # source. EXTRA_DEPENDS writes the same runtime dependencies into the
           # package without building them.
           sed -e "s/^PKG_VERSION:=.*/PKG_VERSION:=$v/" \
-              -e 's/^  DEPENDS:=+qosify +luci-base$/  EXTRA_DEPENDS:=qosify (>=0), luci-base (>=0)/' \
+              -e 's/^  DEPENDS:=+qosify +luci-base +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci$/  EXTRA_DEPENDS:=qosify (>=0), luci-base (>=0), rpcd-mod-ucode (>=0), ucode-mod-fs (>=0), ucode-mod-uci (>=0)/' \
               Makefile > luci-app-qosify/Makefile
           grep -n 'EXTRA_DEPENDS' luci-app-qosify/Makefile
           grep -n '^PKG_VERSION' luci-app-qosify/Makefile

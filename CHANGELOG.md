@@ -3,6 +3,12 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.19 — 2026-12-19
+
+- Edit existing rule files from `/etc/qosify` with per-file drafts and overwrite checks.
+- Download the saved UCI config and all rule files together as a ZIP.
+- Restrict access to config files through a dedicated rpcd plugin.
+
 ## v3.2.18 — 2026-12-19
 
 - The button bars that close the quick settings, Config, Rules and Advanced cards take equal padding above and
