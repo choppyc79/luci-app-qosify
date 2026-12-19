@@ -981,30 +981,38 @@ function rulePattern(name){
 	if(!/^[A-Za-z0-9._+ -]+\.conf$/.test(name)||name.charAt(0)==='.')return null;
 	return RULES_DIR+name.replace(/ /g,'?');
 }
-// Rewrites the `list defaults` lines of the first config defaults section to the one
-// pattern, or adds the section when there is none.
+// Points every config defaults section at the one pattern, or adds a section when
+// there is none. qosify.init reads `defaults` from each section with config_get, so
+// an `option defaults` line and quoted names (config 'defaults', list 'defaults')
+// count as well; they are all replaced by one `list defaults` line.
+var DEF_SEC=/^\s*config\s+(['"]?)defaults\1(\s|$)/,DEF_OPT=/^\s*(list|option)\s+(['"]?)defaults\2(\s|$)/;
 function setDefaultsList(text,pattern){
 	var lines=text.split('\n'),out=[],inDef=false,seen=false,done=false,i,l;
 	var item="\tlist defaults '"+pattern+"'";
+	// A section that had no defaults line gets one after its last option.
+	function add(){
+		var n=0;
+		while(out.length&&out[out.length-1].trim()===''){out.pop();n++;}
+		out.push(item);
+		while(n--)out.push('');
+	}
 	for(i=0;i<lines.length;i++){
 		l=lines[i];
-		if(/^\s*config\s/.test(l)){
-			if(inDef&&!done){out.push(item);done=true;}
-			inDef=!seen&&/^\s*config\s+defaults(\s|$)/.test(l);
+		if(/^\s*(config|package)\s/.test(l)){
+			if(inDef&&!done)add();
+			inDef=DEF_SEC.test(l);
+			done=false;
 			if(inDef)seen=true;
 			out.push(l);
 			continue;
 		}
-		if(inDef&&/^\s*list\s+defaults\s/.test(l)){
+		if(inDef&&DEF_OPT.test(l)){
 			if(!done){out.push(item);done=true;}
 			continue;
 		}
 		out.push(l);
 	}
-	if(inDef&&!done){
-		while(out.length&&out[out.length-1]==='')out.pop();
-		out.push(item);out.push('');
-	}
+	if(inDef&&!done)add();
 	if(!seen){
 		while(out.length&&out[out.length-1]==='')out.pop();
 		out.push('');out.push('config defaults');out.push(item);out.push('');
