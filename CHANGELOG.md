@@ -3,6 +3,12 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.32 — 2026-12-19
+
+- **Footstrap**: the Rules file select sits beside its label instead of at the far right of the box. Footstrap
+  spreads a `.cbi-value` row with `justify-content: space-between` and adds a line under it, so the Rules editor
+  and quick settings rows now set both explicitly.
+
 ## v3.2.31 — 2026-12-19
 
 - **Docs**: the README says what happens when a rules file names a class that is not in the config: a warning,

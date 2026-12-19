@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.31"
+VERSION="3.2.32"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -3998,8 +3998,12 @@ JSEOF
 
 /* Rules editor: a box like Quick Add, with the file select on one line (label
    beside the field, as in the quick settings) and the buttons on the right. */
+/* Footstrap sets justify-content: space-between and a bottom hairline on .cbi-value
+   in a cascade layer; these unlayered rules take the label and field to the left. */
 #qos-ru-ed .cbi-value {
 	display: flex;
+	justify-content: flex-start;
+	border-bottom: 0;
 	align-items: center;
 	gap: .75em;
 	margin: 0 0 var(--qos-gap);
@@ -4575,6 +4579,8 @@ JSEOF
    long hint cannot push the field onto a line of its own. */
 #qos-qs-sect .cbi-value {
 	flex-wrap: nowrap;
+	justify-content: flex-start;
+	border-bottom: 0;
 	align-items: center;
 	margin: 0;
 	padding: 0;
