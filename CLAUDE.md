@@ -70,10 +70,11 @@ sh .github/scripts/check_commits.sh origin/dev HEAD
 
 ## Git workflow
 
-- Commit straight to `dev`, with no feature branches.
-- Open a `dev` → `main` PR only when Ash asks. Ash merges it after the checks pass; Claude never merges into
-  `main`. After a merge into `main`, fast-forward `dev` to `main`
-  (`git push origin origin/main:refs/heads/dev`).
+- `main` is the master branch: the stable, released code and the default branch. `dev` is the working branch.
+- All work is done on `dev`: commit straight to it. A branch, when one is needed, is cut from `dev`.
+- Changes reach `main` only by a PR from `dev` (or a branch cut from `dev`) into `main`, opened when Ash asks.
+  Ash merges it after the checks pass; Claude never merges into `main`. After a merge into `main`, fast-forward
+  `dev` to `main` (`git push origin origin/main:refs/heads/dev`).
 - `main` is protected by the ruleset "Protect main". Claude cannot change rulesets, secrets or Pages settings,
   or delete branches or workflow runs, so give Ash exact click-by-click steps for those.
 - Split work into one commit per file or logical change, each with its own specific subject. Never one
@@ -88,8 +89,9 @@ sh .github/scripts/check_commits.sh origin/dev HEAD
 
 ## Upstream (openwrt/luci)
 
-- Upstream PRs come only from `main`, on a feature branch of `choppyc79/luci`, following openwrt/luci
-  CONTRIBUTING and its AI policy:
+- Upstream PRs come only from `main`, via the `choppyc79/luci` fork of openwrt/luci: a feature branch there,
+  then a PR into openwrt/luci. Follow OpenWrt's guidelines and best practice (openwrt/luci CONTRIBUTING, the
+  OpenWrt submitting-patches rules) and its AI policy:
   - disclose AI use;
   - Ash adds their own `Signed-off-by` on new upstream work; Claude never adds it;
   - no `.po` edits (translations go through Weblate);
