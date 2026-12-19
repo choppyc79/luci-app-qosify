@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.33"
+VERSION="3.2.34"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -1429,6 +1429,7 @@ return view.extend({
 	load:function(){
 		var self=this;
 		self.ruleDrafts=new Map();
+		self.staged=new Map();
 		self.ruleFiles=null;
 		self.ruleName='';
 		return Promise.all([
@@ -2183,6 +2184,7 @@ return view.extend({
 				E('div',{'id':'qos-ad-files'},[self.fileTable(ctx.files)]),
 				E('div',{'class':'cbi-page-actions'},[
 					self.newRuleButton(),' ',
+					E('button',{'class':'cbi-button cbi-button-apply','id':'qos-ad-apply','disabled':'','click':function(){return self.applyStaged();}},_('Upload & Apply')),' ',
 					E('button',{'class':'cbi-button cbi-button-action','data-ro-ok':'1','click':function(){
 						var button=this;
 						button.disabled=true;
@@ -2263,8 +2265,11 @@ return view.extend({
 			var fi=E('input',{'type':'file','style':'display:none','change':function(){
 				var f=fi.files[0];
 				fi.value='';
-				if(f)return self.uploadOne(name,f);
+				if(f)self.stageFile(name,f);
 			}});
+			var picked=self.staged.get(name);
+			if(picked)status=E('span',{},[status,' ',E('em',{'title':picked.name},_('→ %s').format(picked.name)),' ',
+				E('button',{'class':'cbi-button qos-fclr','title':_('Remove this file from the upload'),'click':function(){self.stageFile(name,null);}},'×')]);
 			return [E('code',{},path),status,entries,st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-',
 				E('span',{'class':'qos-facts'},[
 					// Only a rules file in /etc/qosify can be active; the config row keeps an
@@ -2276,6 +2281,9 @@ return view.extend({
 					btn(_('Delete'),'cbi-button-negative',!rules||name===DEFAULT_RULES,function(){return self.deleteRuleFile(name);})
 				])];
 		}
+		self.staged.forEach(function(f,name){
+			if(name!=='qosify'&&!(index&&index.files.some(function(x){return x.name===name;})))self.staged.delete(name);
+		});
 		var secN=uci.sections('qosify').length,rows=[row('qosify',UCI_PATH,index&&index.config?badge('success',_('Valid')):badge('danger',_('Missing')),
 			N_(secN,'%d section','%d sections').format(secN),index&&index.config,false)];
 		if(index)index.files.forEach(function(file){
@@ -2286,45 +2294,82 @@ return view.extend({
 		return gridTable([_('File'),_('Status'),_('Entries'),_('Size'),_('Modified'),_('Actions')],rows);
 	},
 
-	// Replaces one file with an uploaded one. Uploading 00-defaults.conf also makes it
-	// the only active file, as Reset does; any other rules file keeps its active state.
-	uploadOne:function(name,f){
-		var self=this,isCfg=name==='qosify',path=configPath(name);
-		var dirty=self.ruleDrafts.get(name);
-		dirty=dirty&&dirty.text!==dirty.original;
-		return confirmDialog(_('Upload file'),
-			_('%s on the router is replaced with %s and qosify is reloaded. Download a copy first if you need one.').format(path,f.name)+
-			(dirty?' '+_('Unsaved changes to this file in the Rules editor are discarded.'):''),
+	// Files picked per row wait here, so the config and a rules file can go up together.
+	staged:new Map(),
+
+	stagedUi:function(){
+		var b=$('qos-ad-apply'),n=this.staged.size;
+		if(!b)return;
+		b.disabled=this.readonly||!n;
+		dom.content(b,n?_('Upload & Apply (%d)').format(n):_('Upload & Apply'));
+	},
+
+	stageFile:function(name,f){
+		if(f)this.staged.set(name,f);else this.staged.delete(name);
+		var files=$('qos-ad-files');
+		if(files)dom.content(files,this.fileTable(this.ruleFiles));
+		this.stagedUi();
+	},
+
+	// The config goes first, so ruleWarn() sees the uploaded classes. Every file is read
+	// and checked before anything is written, and qosify reloads once at the end.
+	applyStaged:function(){
+		var self=this,items=Array.from(self.staged.entries());
+		if(!items.length)return null;
+		items.sort(function(a,b){return (a[0]==='qosify'?0:1)-(b[0]==='qosify'?0:1);});
+		var dirty=items.some(function(it){var d=self.ruleDrafts.get(it[0]);return d&&d.text!==d.original;});
+		return confirmDialog(_('Upload files'),
+			items.map(function(it){return configPath(it[0])+' ← '+it[1].name;}).join('; ')+'. '+
+			_('These files on the router are replaced and qosify is reloaded. Download a copy first if you need one.')+
+			(dirty?' '+_('Unsaved changes to a file in the Rules editor are discarded.'):''),
 			_('Upload and apply'),true).then(function(go){
 			if(!go)return null;
 			self.lock();
-			ui.showModal(_('Uploading'),[E('p',{},_('Reading and validating %s...').format(f.name))]);
-			var warns=[];
-			return readUpload(f).then(function(d){
-				var e=isCfg?validateUci(d):validateRules(d);
-				if(e)throw new Error(e);
-				if(!isCfg)ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
-				return isCfg?callUciRevert('qosify').then(function(){return restoreConfig('qosify',d);}):restoreConfig(name,d);
+			ui.showModal(_('Uploading'),[E('p',{},_('Reading and validating files...'))]);
+			var warns=[],data={},reload=false,defaults=false;
+			var a=activeRuleNames(self.ruleFiles);
+			return Promise.all(items.map(function(it){
+				return readUpload(it[1]).then(function(d){
+					var e=it[0]==='qosify'?validateUci(d):validateRules(d);
+					if(e)throw new Error(configPath(it[0])+': '+e);
+					data[it[0]]=d;
+				});
+			})).then(function(){
+				return items.reduce(function(p,it){
+					return p.then(function(){
+						var name=it[0],d=data[name];
+						if(name==='qosify'){
+							reload=true;
+							return callUciRevert('qosify').then(function(){return restoreConfig('qosify',d);}).then(function(){
+								uci.unload('qosify');
+								return uci.load('qosify');
+							});
+						}
+						ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
+						if(name===DEFAULT_RULES)defaults=true;
+						else if(!a||a.indexOf(name)>=0)reload=true;
+						return restoreConfig(name,d).then(function(){
+							self.ruleDrafts.delete(name);
+							RULE_COUNTS.delete(name);
+						});
+					});
+				},Promise.resolve());
 			}).then(function(){
-				self.ruleDrafts.delete(name);
-				RULE_COUNTS.delete(name);
-				uci.unload('qosify');
-				return uci.load('qosify');
+				// An uploaded default rule set replaces the active set, as Reset does.
+				if(defaults)return self.activateRules(DEFAULT_RULES,true);
 			}).then(function(){
-				if(name===DEFAULT_RULES)return self.activateRules(DEFAULT_RULES,true);
+				if(reload||defaults)return self.applyService();
 			}).then(function(){
-				var a=activeRuleNames(self.ruleFiles);
-				if(isCfg||name===DEFAULT_RULES||!a||a.indexOf(name)>=0)return self.applyService();
-			}).then(function(){
+				self.staged.clear();
 				ui.hideModal();
-				notify(_('%s uploaded.').format(path),'info');
+				notify(_('%s uploaded, qosify reloaded.').format(items.map(function(it){return configPath(it[0]);}).join(' & ')),'info');
 				warns.forEach(function(t){notify(t,'warning');});
 			}).catch(function(e){
 				ui.hideModal();
 				notify(_('Upload failed: %s').format(e),'danger');
 			}).then(function(){
 				return self.refreshAll();
-			}).finally(function(){self.unlock();});
+			}).finally(function(){self.unlock();self.stagedUi();});
 		});
 	},
 
@@ -4231,6 +4276,11 @@ JSEOF
 
 #qos-ad-bk .qos-fgap {
 	visibility: hidden;
+}
+
+#qos-ad-bk .qos-fclr {
+	padding: 0 .5em;
+	margin-left: .25em;
 }
 
 #qos-ad-bk .qos-fbtn {

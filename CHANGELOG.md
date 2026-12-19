@@ -3,6 +3,13 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.34 — 2026-12-19
+
+- **Advanced**: Upload on a row now picks the file and shows it on that row (× removes it); Upload & Apply under
+  the table sends every picked file at once, so the config and a rules file can go up together as before. All
+  files are checked first, the config is written before the rules, and qosify reloads once. Upload new rules file
+  still uploads straight away.
+
 ## v3.2.33 — 2026-12-19
 
 - **Advanced**: Make active shows only on the rules files in `/etc/qosify`; the `/etc/config/qosify` row leaves an
