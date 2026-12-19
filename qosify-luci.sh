@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.19"
+VERSION="3.2.20"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -1907,7 +1907,7 @@ return view.extend({
 		});
 	},
 
-	editorSect:function(id,path,text,st,clear,save){
+	editorSect:function(id,path,text,st,clear,save,attrs){
 		// As text, not innerHTML, which decodes &amp; and the like in the file.
 		var ta=E('textarea',{'id':id,'class':'cbi-input-textarea','style':'width:100%','rows':28,'spellcheck':'false','wrap':'off'},[text||'']);
 		ta.dataset.orig=text||'';
@@ -1918,7 +1918,7 @@ return view.extend({
 				E('button',{'class':'cbi-button cbi-button-reset','click':clear},_('Clear')),' ',
 				E('button',{'class':'cbi-button cbi-button-apply','click':save},_('Save & Apply'))
 			])
-		]);
+		],attrs);
 	},
 
 	tabRules:function(ctx){
@@ -1957,14 +1957,14 @@ return view.extend({
 		select.value=this.ruleName;
 		select.disabled=!this.ruleFiles||!this.ruleFiles.files.length;
 		var editor=this.editorSect('qos-rules-ta',_('Rules editor'),'',null,
-			function(){return self.clearRules();},function(){return self.saveRules();});
+			function(){return self.clearRules();},function(){return self.saveRules();},{'class':'qos-box','id':'qos-ru-ed'});
 		var controls={select:select,info:E('div',{'id':'qos-rule-info','aria-live':'polite'}),
 			text:editor.querySelector('textarea'),buttons:Array.from(editor.querySelectorAll('button'))};
 		controls.buttons.push(section.querySelector('#qos-rule-add'));
 		this.ruleControls=controls;
 		controls.text.setAttribute('data-ro-ok','1');
 		controls.text.addEventListener('input',function(){self.updateRuleDraft(controls.text.value);});
-		editor.insertBefore(E('div',{},[valRow(_('Rules file'),select),controls.info]),controls.text);
+		editor.insertBefore(E('div',{'class':'qos-ru-head'},[valRow(_('Rules file'),select),controls.info]),controls.text);
 		section.appendChild(editor);
 		this.renderRuleEditor(true);
 		return section;
@@ -3756,6 +3756,71 @@ JSEOF
 
 /* Bootstrap floats an action button left; every Advanced button sits right. */
 #qos-ad .cbi-page-actions > * {
+	float: none;
+	margin: 0;
+}
+
+/* Rules editor: a box like Quick Add, with the file select on one line (label
+   beside the field, as in the quick settings) and the buttons on the right. */
+#qos-ru-ed .cbi-value {
+	display: flex;
+	align-items: center;
+	gap: .75em;
+	margin: 0 0 var(--qos-gap);
+	padding: 0;
+}
+
+#qos-ru-ed label.cbi-value-title {
+	flex: 0 0 auto;
+	float: none;
+	width: auto;
+	margin: 0;
+	padding: 0;
+	text-align: left;
+	font-weight: normal;
+}
+
+#qos-ru-ed .cbi-value-field {
+	flex: 0 1 28em;
+	float: none;
+	width: auto;
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+}
+
+#qos-ru-ed .cbi-value-field select {
+	width: 100%;
+	height: var(--qos-ctl);
+	box-sizing: border-box;
+}
+
+#qos-ru-ed .qos-ru-head .cbi-section-descr,
+#qos-ru-ed .qos-ru-head p {
+	margin: 0 0 var(--qos-gap);
+}
+
+#qos-ru-ed #qos-rules-ta {
+	display: block;
+	padding: var(--qos-pad);
+	color: inherit;
+	background: var(--background-color-high, transparent);
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+}
+
+#qos-ru-ed .cbi-page-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: .4em;
+	margin: var(--qos-gap) 0 0;
+}
+
+#qos-ru-ed .cbi-page-actions::after {
+	content: none;
+}
+
+#qos-ru-ed .cbi-page-actions > * {
 	float: none;
 	margin: 0;
 }

@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.20 — 2026-12-19
+
+- **Rules**: the Rules editor sits in a box like Quick Add and Dynamic Entries, with the Rules file select on one line
+  beside its label, a textarea drawn with the theme's border and background, and the buttons on the right.
+
 ## v3.2.19 — 2026-12-19
 
 - Edit existing rule files from `/etc/qosify` with per-file drafts and overwrite checks.
