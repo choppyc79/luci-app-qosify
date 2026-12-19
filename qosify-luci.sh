@@ -766,9 +766,14 @@ var MQ_DEV=null,MQ_MULTI=null;
 // luci.setInitAction was dropped from luci-base in 4440b267d. rc.init cannot be
 // limited to one script by an rpcd ACL, so the init script is run through
 // file.exec, which the ACL grants for /etc/init.d/qosify only.
+// rc.common exits with the code of the last command it ran, so a start whose
+// service_started() (24.10) gives up waiting on ubus exits 1 while procd keeps
+// the instance up. start, stop and restart are judged by the service state the
+// callers poll afterwards; only reload, enable and disable fail on the code.
+var RC_CODE_CHECKED={reload:true,enable:true,disable:true};
 function callRcInit(name,action){
 	return fs.exec('/etc/init.d/'+name,[action]).then(function(r){
-		if(r&&r.code)throw new Error(_('%s %s exited with code %d').format(name,action,r.code));
+		if(r&&r.code&&RC_CODE_CHECKED[action])throw new Error(_('%s %s exited with code %d').format(name,action,r.code));
 		return r;
 	});
 }
