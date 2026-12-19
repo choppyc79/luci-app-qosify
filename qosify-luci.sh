@@ -2363,8 +2363,9 @@ return view.extend({
 					});
 				},Promise.resolve());
 			}).then(function(){
-				// An uploaded default rule set replaces the active set, as Reset does.
-				if(defaults)return self.activateRules(DEFAULT_RULES,true);
+				// An uploaded default rule set replaces the active set, as Reset does,
+				// unless a config came with it: that config names the set to load.
+				if(defaults&&data.qosify==null)return self.activateRules(DEFAULT_RULES,true);
 			}).then(function(){
 				if(reload||defaults)return self.applyService();
 			}).then(function(){
