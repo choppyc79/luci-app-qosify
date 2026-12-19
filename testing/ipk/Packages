@@ -1,13 +1,13 @@
 Package: luci-app-qosify
-Version: 3.2.18-r3
-Depends: qosify (>=0), luci-base (>=0), libc
+Version: 3.2.19-r1
+Depends: qosify (>=0), luci-base (>=0), rpcd-mod-ucode (>=0), ucode-mod-fs (>=0), ucode-mod-uci (>=0), libc
 License: MIT
 Section: luci
 Architecture: all
-Installed-Size: 184320
-Filename: luci-app-qosify_3.2.18-r3_all.ipk
-Size: 54345
-SHA256sum: f33bf45a78d5f2eaf574cf8fa4c0d054e9a96a0991335a8212ccd2aff732945b
+Installed-Size: 204800
+Filename: luci-app-qosify_3.2.19-r1_all.ipk
+Size: 59967
+SHA256sum: bb764b78b0ed0153e579a72fed6a6b7a2d1b2da9211366912dc114d3b88e0004
 Description:  Web UI for the qosify CAKE/eBPF traffic shaping daemon.
  Config files are owned by the qosify package.
 
