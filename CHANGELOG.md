@@ -3,6 +3,31 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.24 — 2026-12-19
+
+- **Package**: add an MIT `LICENSE` file and `PKG_LICENSE_FILES`, so the package carries its licence text.
+
+## v3.2.23 — 2026-12-19
+
+- **Security**: the write ACL no longer grants `rc.init`, which cannot be limited to one script. The app runs
+  `/etc/init.d/qosify` through `file.exec`, granted for that path only.
+- **Security**: a rules file name is shown as text on the Overview, not parsed as markup.
+- **Save**: when the config is written but qosify cannot apply it, the message says so instead of
+  "Save failed", and the editor keeps the saved text.
+- **Clear configuration**: qosify is stopped and cleaned up before the file is emptied, so the qdiscs and
+  the ifb devices are removed.
+- **Overview**: a DNS dump that does not answer keeps the table instead of showing "No DNS entries.", and a
+  Dynamic Entries refresh after an add or remove waits for the one in flight.
+- **Config checks**: one shared test for a `config` line that allows indents and tabs; `disabled` is read the
+  way `config_get_bool` reads it, in lower case only; a class and an alias can no longer share a name, and
+  `tcp_default` and `udp_default` are refused.
+- **Translations**: tin names and the Counters and Dynamic Entries table headers go through `_()`.
+- **Style**: the Rules editor selects get their `--qos-ctl` height.
+- **Installer**: `migrate` removes a half-registered package, restores the script install and exits non-zero
+  when the package install fails.
+- **Package and CI**: the Makefile finds `qosify-luci.sh` next to itself; the feed build is skipped without a
+  signing key; publishing runs one job at a time and only from main or dev; lint uses `npm ci`.
+
 ## v3.2.22 — 2026-12-19
 
 - **Rules**: the Rules file select opens on the active rule set, so it matches the Overview instead of
