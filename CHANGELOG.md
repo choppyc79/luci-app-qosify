@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.29 — 2026-12-19
+
+- **Advanced**: fix the Make active, Upload, Delete and Upload new rules file buttons always being greyed out.
+  An enabled button was given `disabled="false"`, which the browser reads as disabled.
+
 ## v3.2.28 — 2026-12-19
 
 - **Advanced**: Backup, Restore and Rules files become one Config and rules files table. Each row has fixed

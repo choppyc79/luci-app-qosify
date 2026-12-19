@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.28"
+VERSION="3.2.29"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -2255,7 +2255,7 @@ return view.extend({
 	fileTable:function(index){
 		var self=this,act=activeRuleNames(index)||[],known=activeRuleNames(index)!=null;
 		function btn(label,cls,off,fn){
-			return E('button',{'class':'cbi-button '+cls+' qos-fbtn','disabled':off||self.readonly,'click':fn},label);
+			return E('button',{'class':'cbi-button '+cls+' qos-fbtn','disabled':off||self.readonly?'':null,'click':fn},label);
 		}
 		function row(name,path,status,entries,st,rules){
 			var on=rules&&act.indexOf(name)>=0;
@@ -2335,7 +2335,7 @@ return view.extend({
 			fi.value='';
 			if(f)self.newRuleDialog(f);
 		}});
-		return E('span',{},[fi,E('button',{'class':'cbi-button','disabled':this.readonly,'click':function(){
+		return E('span',{},[fi,E('button',{'class':'cbi-button','disabled':this.readonly?'':null,'click':function(){
 			if(!self.freeSlots().length){
 				notify(_('All five extra rules slots (01 to 05) are in use. Delete a file first.'),'warning');
 				return;
