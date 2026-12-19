@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.31 — 2026-12-19
+
+- **Docs**: the README says what happens when a rules file names a class that is not in the config: a warning,
+  the file is still saved, and qosify skips the lines it cannot parse.
+
 ## v3.2.30 — 2026-12-19
 
 - **Advanced and Rules**: uploading over the file open in the Rules editor reloads it there, so the editor no

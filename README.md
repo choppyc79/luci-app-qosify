@@ -8,7 +8,7 @@ on one page under **Network → qosify**: turn shaping on, set your bandwidth, e
 classification rules, and watch what qosify is doing. Every setting is a real qosify option —
 nothing is added on top.
 
-Current version: **3.2.30** — see [CHANGELOG.md](CHANGELOG.md).
+Current version: **3.2.31** — see [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
@@ -146,6 +146,14 @@ if unset" option for the `+` prefix. Rules are checked the way qosify reads them
 (1–65535 from `b3ee50e`),
 single addresses (no CIDR), and targets that are defined classes or valid DSCP values. A line qosify
 would skip is reported rather than silently saved.
+
+If a rule names a class that is not defined in `/etc/config/qosify` (`config class`) and is not a
+valid DSCP value, a warning lists the class names after the file is saved or uploaded. The file is
+still saved and applied, and qosify keeps running: it skips the lines it cannot parse and loads the
+rest. Add the class on the Config tab, or fix the name, and save again. This is the same
+approach as other OpenWrt free-text editors, which warn about content they cannot validate rather
+than refusing to save. Problems that would make qosify misread the file, such as binary data or a line
+over 1023 characters, are refused instead.
 
 **Dynamic Entries** sends `ubus call qosify add` straight to the running qosify — not saved,
 gone after its timeout or a restart — and lists the live entries with their remaining timeout
