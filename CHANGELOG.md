@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.25 — 2026-12-19
+
+- **Advanced**: Reset to defaults now loads only `00-defaults.conf`. It used to restore the template's
+  `/etc/qosify/*.conf`, which left every other rules file active too. Other rules files stay on disk, not active.
+
 ## v3.2.24 — 2026-12-19
 
 - **Package**: add an MIT `LICENSE` file and `PKG_LICENSE_FILES`, so the package carries its licence text.

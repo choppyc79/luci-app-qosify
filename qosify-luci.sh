@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.24"
+VERSION="3.2.25"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -3480,7 +3480,7 @@ return view.extend({
 	resetDefaults:function(){
 		var self=this;
 		return confirmDialog(_('Reset to defaults'),
-			_('%s and %s are replaced with the templates shipped by the qosify package, and shaping is left disabled.').format(UCI_PATH,RULES_PATH),
+			_('%s and %s are replaced with the templates shipped by the qosify package, and shaping is left disabled. Only %s is loaded afterwards; other rules files stay on disk, not active.').format(UCI_PATH,RULES_PATH,DEFAULT_RULES),
 			_('Reset'),true).then(function(go){
 			if(!go)return null;
 			return self.doReset();
@@ -3497,7 +3497,9 @@ return view.extend({
 				fs.read('/usr/share/qosify-luci/00-defaults.conf')
 			]);
 		}).then(function(t){
-			return restoreConfig('qosify',t[0]).catch(function(e){
+			// The template lists /etc/qosify/*.conf; a reset loads the default rules only,
+			// and any other rules file stays on disk, inactive.
+			return restoreConfig('qosify',setDefaultsList(t[0],rulePattern(DEFAULT_RULES))).catch(function(e){
 				throw new Error(_('%s was not written: %s').format(UCI_PATH,e));
 			}).then(function(){
 				return restoreConfig(DEFAULT_RULES,t[1]).catch(function(e){
