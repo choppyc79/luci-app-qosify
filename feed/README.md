@@ -25,4 +25,4 @@ Then:
 2. Commit the two public files in `feed/keys/`.
 3. Settings, Pages: source "Deploy from a branch", branch `gh-pages`, folder `/`.
 
-Without both secrets the workflow still builds but publishes nothing.
+Without the signing key for a format the workflow skips that build and publishes nothing.
