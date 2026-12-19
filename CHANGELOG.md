@@ -3,6 +3,15 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.21 — 2026-12-19
+
+- **Rules**: a new box under the Rules file select, ticked by default, makes the file you save the active rule set.
+  Save & Apply then points `list defaults` in `/etc/config/qosify` at that one file, so qosify loads only it
+  instead of every `*.conf`. A file name with a space is written with `?` in its place, because qosify.init
+  splits the list on whitespace.
+- **Overview**: the Service table has an Active rule set row, and the Files table reads Active or Not active.
+  The Entries column now counts rules for every file, not only ones opened in the editor.
+
 ## v3.2.20 — 2026-12-19
 
 - **Rules**: the Rules editor sits in a box like Quick Add and Dynamic Entries, with the Rules file select on one line

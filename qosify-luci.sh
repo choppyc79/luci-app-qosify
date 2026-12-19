@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.20"
+VERSION="3.2.21"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -937,6 +937,62 @@ function countRules(text){
 	return n;
 }
 
+// Cached entry count per rules file, keyed by name; refreshed when size or mtime change.
+var RULE_COUNTS=new Map();
+function fillRuleCounts(index){
+	if(!index||!index.files)return Promise.resolve(index);
+	return Promise.all(index.files.map(function(f){
+		var c=RULE_COUNTS.get(f.name);
+		if(c&&c.size===f.size&&c.mtime===f.mtime)return null;
+		return readConfig(f.name).then(function(file){
+			RULE_COUNTS.set(f.name,{size:f.size,mtime:f.mtime,n:countRules(configText(file.data))});
+		}).catch(function(){RULE_COUNTS.delete(f.name);});
+	})).then(function(){return index;});
+}
+
+// qosify.init splits `list defaults` on whitespace before it expands globs, so a
+// name with a space is written with ? in its place and still matches that one file.
+function rulePattern(name){
+	if(!/^[A-Za-z0-9._+ -]+\.conf$/.test(name)||name.charAt(0)==='.')return null;
+	return RULES_DIR+name.replace(/ /g,'?');
+}
+// Rewrites the `list defaults` lines of the first config defaults section to the one
+// pattern, or adds the section when there is none.
+function setDefaultsList(text,pattern){
+	var lines=text.split('\n'),out=[],inDef=false,seen=false,done=false,i,l;
+	var item="\tlist defaults '"+pattern+"'";
+	for(i=0;i<lines.length;i++){
+		l=lines[i];
+		if(/^\s*config\s/.test(l)){
+			if(inDef&&!done){out.push(item);done=true;}
+			inDef=!seen&&/^\s*config\s+defaults(\s|$)/.test(l);
+			if(inDef)seen=true;
+			out.push(l);
+			continue;
+		}
+		if(inDef&&/^\s*list\s+defaults\s/.test(l)){
+			if(!done){out.push(item);done=true;}
+			continue;
+		}
+		out.push(l);
+	}
+	if(inDef&&!done){
+		while(out.length&&out[out.length-1]==='')out.pop();
+		out.push(item);out.push('');
+	}
+	if(!seen){
+		while(out.length&&out[out.length-1]==='')out.pop();
+		out.push('');out.push('config defaults');out.push(item);out.push('');
+	}
+	return out.join('\n');
+}
+// Names of the files qosify loads, from the daemon's own list; null when unknown.
+function activeRuleNames(index){
+	if(!index||!index.files)return null;
+	var a=index.files.filter(function(f){return f.loaded;}).map(function(f){return f.name;});
+	return index.files.some(function(f){return f.loaded==null;})?null:a;
+}
+
 function validateRules(d){
 	if(/\x00/.test(d))return _('Binary content rejected');
 	var lines=d.split('\n');
@@ -1648,6 +1704,13 @@ return view.extend({
 		};
 	},
 
+	ruleSetNode:function(ctx){
+		var a=activeRuleNames(ctx.files);
+		if(a==null)return badge('warning',_('Unknown'));
+		if(!a.length)return E('em',{},_('none'));
+		return E('span',{},a.map(function(x,i){return [i?', ':'',E('code',{},x)];}).reduce(function(m,x){return m.concat(x);},[]));
+	},
+
 	// Status, then the per-interface rows from ubus call qosify status, which cost
 	// no forks, then the init script.
 	renderSvcTable:function(ctx){
@@ -1655,7 +1718,8 @@ return view.extend({
 			kvRow(_('Status'),n.run),
 			kvRow(_('Uptime'),n.up),
 			kvRow(_('Autostart'),n.auto),
-			kvRow(_('Shaping'),n.shaped)
+			kvRow(_('Shaping'),n.shaped),
+			kvRow(_('Active rule set'),this.ruleSetNode(ctx))
 		];
 		['interfaces','devices'].forEach(function(g){
 			var t=ctx.status&&ctx.status[g],k,e;
@@ -1705,10 +1769,11 @@ return view.extend({
 		return gridTable([_('File'),_('Status'),_('Entries'),_('Size'),_('Modified')],[
 			row(UCI_PATH,ctx.cfgStat,cfgOk,N_(secN,'%d section','%d sections').format(secN))
 		].concat(ctx.files?ctx.files.files.map(function(file){
-			var state=self.ruleDrafts.get(file.name);
-			var n=state&&state.base!=null&&state.mtime===file.mtime&&state.size===file.size?countRules(state.original):null;
+			var state=self.ruleDrafts.get(file.name),c=RULE_COUNTS.get(file.name);
+			var n=state&&state.base!=null&&state.mtime===file.mtime&&state.size===file.size?countRules(state.original):
+				(c&&c.size===file.size&&c.mtime===file.mtime?c.n:null);
 			return [E('code',{},[RULES_DIR+file.name]),
-				file.loaded==null?badge('warning',_('Unknown')):file.loaded?badge('success',_('Listed in defaults')):badge('warning',_('Outside defaults')),
+				file.loaded==null?badge('warning',_('Unknown')):file.loaded?badge('success',_('Active')):badge('warning',_('Not active')),
 				n==null?'-':N_(n,'%d rule','%d rules').format(n),fmtSize(file.size),fmtMtime(file.mtime)];
 		}):[]));
 	},
@@ -1964,7 +2029,10 @@ return view.extend({
 		this.ruleControls=controls;
 		controls.text.setAttribute('data-ro-ok','1');
 		controls.text.addEventListener('input',function(){self.updateRuleDraft(controls.text.value);});
-		editor.insertBefore(E('div',{'class':'qos-ru-head'},[valRow(_('Rules file'),select),controls.info]),controls.text);
+		controls.active=E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qos-rule-active','checked':'checked','data-ro-ok':'1'});
+		var activeRow=E('div',{'class':'qos-ru-active'},[E('label',{'for':'qos-rule-active'},[controls.active,' ',
+			_('Make this the active rule set on Save & Apply (qosify then loads only this file)')])]);
+		editor.insertBefore(E('div',{'class':'qos-ru-head'},[valRow(_('Rules file'),select),activeRow,controls.info]),controls.text);
 		section.appendChild(editor);
 		this.renderRuleEditor(true);
 		return section;
@@ -3199,7 +3267,7 @@ return view.extend({
 			}
 			var file=this.ruleFiles.files.find(function(f){return f.name===name;});
 			if(file&&file.loaded===false)
-				notes.push(sdesc(_('%s is outside the defaults list. qosify will skip this file when loading rules.').format(name)));
+				notes.push(sdesc(_('%s is not the active rule set, so qosify skips it. Save & Apply with the box ticked to switch to it.').format(name)));
 			if(state&&state.text!==state.original)notes.push(sdesc(_('Unsaved draft for %s.').format(name)));
 		}
 		dom.content(controls.info,notes);
@@ -3224,6 +3292,11 @@ return view.extend({
 		if(err){notify(_('Error: %s').format(err),'danger');return;}
 		var warnings=ruleWarn(data,this.getClasses().map(function(c){return c.name;}));
 		var path=RULES_DIR+name,written=false,modal=false;
+		var makeActive=!!(this.ruleControls&&this.ruleControls.active&&this.ruleControls.active.checked);
+		if(makeActive&&!rulePattern(name)){
+			notify(_('%s cannot be made the active rule set: use only letters, digits, space and . _ + - in the file name.').format(name),'danger');
+			return;
+		}
 		this.savingRule=state.saving=true;
 		this.renderRuleEditor(false);
 		this.lock();
@@ -3248,6 +3321,7 @@ return view.extend({
 			state.original=data;
 			state.size=configBytes(encoded).length;
 			written=true;
+			if(makeActive)await this.activateRules(name);
 			await this.applyService();
 			var msg=await this.checkShapingForSave(_('Rules in %s saved').format(name));
 			notify(msg.text,msg.kind);
@@ -3264,6 +3338,20 @@ return view.extend({
 			this.renderRuleEditor(false);
 			if(written)await this.refreshOverview();
 		}
+	},
+
+	// Points `list defaults` in /etc/config/qosify at this one file, so qosify loads
+	// only that rule set. Skipped when it already is the only one loaded.
+	activateRules:async function(name){
+		var a=activeRuleNames(this.ruleFiles);
+		if(a&&a.length===1&&a[0]===name)return;
+		var cur=await readConfig('qosify');
+		var next=configData(setDefaultsList(configText(cur.data),rulePattern(name)));
+		var result=await callFileWrite('qosify',next,cur.data);
+		if(!result||!result.saved)throw new Error(_('Could not update %s.').format(UCI_PATH));
+		await callUciRevert('qosify');
+		uci.unload('qosify');
+		await uci.load('qosify');
 	},
 
 	clearCfg:function(){
@@ -3504,7 +3592,7 @@ return view.extend({
 			callServiceList('qosify').catch(nul),
 			callRcList('qosify',true).catch(nul),
 			callQosifyStatus().catch(nul),
-			listConfigs().catch(nul),
+			listConfigs().then(fillRuleCounts).catch(nul),
 			withFiles?readConfigText('qosify').catch(nul):null
 		]).then(function(d){
 			var rc=d[1]&&d[1].qosify;
@@ -3793,6 +3881,10 @@ JSEOF
 	width: 100%;
 	height: var(--qos-ctl);
 	box-sizing: border-box;
+}
+
+#qos-ru-ed .qos-ru-active {
+	margin: 0 0 var(--qos-gap);
 }
 
 #qos-ru-ed .qos-ru-head .cbi-section-descr,
