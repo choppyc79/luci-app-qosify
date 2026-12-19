@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.26"
+VERSION="3.2.27"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -3447,9 +3447,9 @@ return view.extend({
 
 	// Points `list defaults` in /etc/config/qosify at this one file, so qosify loads
 	// only that rule set. Skipped when it already is the only one loaded.
-	activateRules:async function(name){
+	activateRules:async function(name,force){
 		var a=activeRuleNames(this.ruleFiles);
-		if(a&&a.length===1&&a[0]===name)return;
+		if(!force&&a&&a.length===1&&a[0]===name)return;
 		var cur=await readConfig('qosify');
 		var next=configData(setDefaultsList(configText(cur.data),rulePattern(name)));
 		var result=await callFileWrite('qosify',next,cur.data);
@@ -3528,7 +3528,11 @@ return view.extend({
 			var e=validateRules(d);
 			if(e){errs.push(_('Rules: %s').format(e));return null;}
 			ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
-			return restoreConfig(DEFAULT_RULES,d).then(function(){names.push('00-defaults.conf');});
+			// An uploaded default rule set replaces the active set, as Reset does.
+			return restoreConfig(DEFAULT_RULES,d).then(function(){
+				names.push('00-defaults.conf');
+				return self.activateRules(DEFAULT_RULES,true);
+			});
 		},function(e){errs.push(_('Rules: %s').format(e));});});
 
 		return p.then(function(){
