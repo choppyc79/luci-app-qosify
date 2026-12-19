@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.29"
+VERSION="3.2.30"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -2287,8 +2287,11 @@ return view.extend({
 	// the only active file, as Reset does; any other rules file keeps its active state.
 	uploadOne:function(name,f){
 		var self=this,isCfg=name==='qosify',path=configPath(name);
+		var dirty=self.ruleDrafts.get(name);
+		dirty=dirty&&dirty.text!==dirty.original;
 		return confirmDialog(_('Upload file'),
-			_('%s on the router is replaced with %s and qosify is reloaded. Download a copy first if you need one.').format(path,f.name),
+			_('%s on the router is replaced with %s and qosify is reloaded. Download a copy first if you need one.').format(path,f.name)+
+			(dirty?' '+_('Unsaved changes to this file in the Rules editor are discarded.'):''),
 			_('Upload and apply'),true).then(function(go){
 			if(!go)return null;
 			self.lock();
@@ -3421,7 +3424,8 @@ return view.extend({
 		}
 		var files=$('qos-ad-files');
 		if(files)dom.content(files,self.fileTable(index));
-		if(self.ruleName&&self.ruleName!==previous)return self.loadRule(self.ruleName);
+		// A replaced file loses its draft, so the editor reads it again.
+		if(self.ruleName&&(self.ruleName!==previous||!self.ruleDrafts.has(self.ruleName)))return self.loadRule(self.ruleName);
 		self.renderRuleEditor(self.ruleName!==previous);
 		return Promise.resolve();
 	},

@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.30 — 2026-12-19
+
+- **Advanced and Rules**: uploading over the file open in the Rules editor reloads it there, so the editor no
+  longer stays locked on a file that was replaced, and the upload warns before it discards unsaved edits.
+
 ## v3.2.29 — 2026-12-19
 
 - **Advanced**: fix the Make active, Upload, Delete and Upload new rules file buttons always being greyed out.
