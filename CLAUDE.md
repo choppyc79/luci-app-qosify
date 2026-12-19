@@ -16,10 +16,25 @@ by trade.
   `00-defaults.conf`, the `qosify` UCI template, `cleanup`, the menu, ACL and rpcd files, `main.js` (`JSEOF`)
   and `qosify.css` (`CSSEOF`).
 - `.github/scripts/extract.sh` pulls those files out the way the package `Makefile` does.
-- `Makefile` builds the package from the installer. GitHub Actions builds signed apk and ipk packages to GitHub
-  Pages on the `gh-pages` branch (keep it): the `testing` feed from `dev`, `stable` from `main`. apk users install
-  with the `@qosify` tag.
+- `Makefile` builds the package from the installer (see Package feed).
 - Installer-only, never upstream: the `?v=@VERSION@` cache-bust on the CSS link, keep.d and `migrate`.
+
+## Package feed
+
+- `.github/workflows/feed.yml` builds signed packages on every push to `dev` (the `testing` feed) and `main`
+  (the `stable` feed): ipk with the `x86_64-openwrt-24.10` SDK and apk with `x86_64-openwrt-25.12`, both from the
+  `ghcr.io/openwrt/sdk` docker images run by `.github/scripts/sdk-build.sh` (not gh-action-sdk, which indexes
+  every feed and fails on unrelated Makefiles).
+- The package is `PKGARCH:=all`, so one build per format is enough. The workflow writes the version into the
+  staged `Makefile` and rewrites `DEPENDS` to `EXTRA_DEPENDS`, so the SDK does not build qosify and its kernel
+  modules from source. Keep `Build/Compile` free of shell `$$` variables.
+- The packages are published to the `gh-pages` branch (keep it), served at
+  `https://choppyc79.github.io/luci-app-qosify/{testing,stable}/{apk,ipk}/`. The public keys are in `feed/keys`.
+- Signing uses the `APK_SIGNING_KEY` and `USIGN_SECRET_KEY` repository secrets, which Ash adds. Without them
+  the build is skipped. Never ask for or accept private keys in chat.
+- apk users add the feed with the `@qosify` tag and run `apk add luci-app-qosify@qosify`, because the official
+  feed's `luci-app-qosify` has a higher version number. `README.md` has the install steps.
+- Only Ash can delete failed workflow runs or change Pages settings: give click-by-click steps.
 
 ## Behaviour of the app
 
