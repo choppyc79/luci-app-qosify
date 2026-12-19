@@ -3,6 +3,14 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.28 — 2026-12-19
+
+- **Advanced**: Backup, Restore and Rules files become one Config and rules files table. Each row has fixed
+  Make active, Download, Upload and Delete buttons, greyed out where they do not apply, and Download all configs
+  (.zip) stays. Upload replaces that file in place; uploading `00-defaults.conf` also makes it the only active
+  file. Upload new rules file asks for a free slot `01` to `05`, so extra files sort after `00-defaults.conf`
+  and there are at most five. The rpcd plugin lets restore create or replace those slot names.
+
 ## v3.2.27 — 2026-12-19
 
 - **Advanced**: uploading a rules file now makes `00-defaults.conf` the only active rule set, as Reset does,
