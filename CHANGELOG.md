@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.27 — 2026-12-19
+
+- **Advanced**: uploading a rules file now makes `00-defaults.conf` the only active rule set, as Reset does,
+  instead of leaving every `*.conf` loaded.
+
 ## v3.2.26 — 2026-12-19
 
 - **Advanced**: a new Rules files section lists every file in `/etc/qosify` with Make active and Delete buttons.
