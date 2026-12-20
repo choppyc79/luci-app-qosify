@@ -103,10 +103,10 @@ step 5.
    `dev`. Each push to `dev` builds the `testing` package feed.
 2. **The maintainer tests dev** on a router, from the testing feed or the installer. Work moves on only once
    it is confirmed good.
-3. **dev → main PR, only when the maintainer asks.** Changes reach `main` only this way. Claude opens it from `dev` (or a
-   branch cut from `dev`) into `main`, with the project's attribution
+3. **dev → main PR, only when the maintainer asks.** Changes reach `main` only this way. Claude cuts a branch
+   `release/vX.Y.Z` from `dev` and opens the PR from it into `main`, with the project's attribution
    header at the top of the body and the maintainer as assignee. The maintainer merges it after every check passes. Claude never
-   merges into `main`.
+   merges into `main`. The maintainer deletes the release branch after the merge.
 4. **After the merge**, Claude fast-forwards `dev` to `main` (`git push origin origin/main:refs/heads/dev`).
    Each push to `main` builds the `stable` feed.
 5. **Upstream openwrt/luci PRs** come only from `main`, via the `choppyc79/luci` fork: a feature branch there,
@@ -132,7 +132,7 @@ step 5.
    itself. Claude updates the branch by amend or rebase and force-pushes with lease after the maintainer's OK.
 7. **After an upstream merge**, align `main` with what was merged, then fast-forward `dev` to `main`.
 8. **Contributor PRs** target `dev`, as `CONTRIBUTING.md` says. The **Source branch** check fails a PR into
-   `main` from any branch other than `dev`.
+   `main` from any branch other than this repo's `dev` or `release/*`.
 
 `main` is protected by the ruleset "Protect main". Claude cannot change rulesets, secrets or Pages settings, or
 delete branches or workflow runs; the maintainer does those.
