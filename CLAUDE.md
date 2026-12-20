@@ -82,17 +82,21 @@ sh .github/scripts/check_commits.sh origin/dev HEAD
 
 ## Workflow and PRs, step by step
 
-1. **Work on dev.** Commit straight to `dev`, with no feature branches. Each push to `dev` builds the `testing`
-   package feed.
+`main` is the master branch: the stable, released code and the default branch. `dev` is the working branch.
+
+1. **Work on dev.** All work is committed straight to `dev`. A branch, when one is really needed, is cut from
+   `dev`. Each push to `dev` builds the `testing` package feed.
 2. **Ash tests dev** on the router, from the testing feed or the installer. Don't move work on until Ash says
    it is good.
-3. **dev → main PR, only when Ash asks.** Claude opens it from `dev` into `main`, with the project's attribution
+3. **dev → main PR, only when Ash asks.** Changes reach `main` only this way. Claude opens it from `dev` (or a
+   branch cut from `dev`) into `main`, with the project's attribution
    header at the top of the body and Ash as assignee. Ash merges it after every check passes. Claude never
    merges into `main`.
 4. **After the merge**, Claude fast-forwards `dev` to `main` (`git push origin origin/main:refs/heads/dev`).
    Each push to `main` builds the `stable` feed.
-5. **Upstream openwrt/luci PRs** come only from `main`, on a feature branch of `choppyc79/luci`, following
-   openwrt/luci CONTRIBUTING and its AI policy:
+5. **Upstream openwrt/luci PRs** come only from `main`, via the `choppyc79/luci` fork: a feature branch there,
+   then a PR into openwrt/luci. Follow OpenWrt's guidelines and best practice (openwrt/luci CONTRIBUTING, the
+   OpenWrt submitting-patches rules) and its AI policy:
    - First ask Ash for current versions, with these commands to run on the router over SSH:
 
      ```sh
