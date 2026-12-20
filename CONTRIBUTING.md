@@ -5,8 +5,7 @@ Thanks for helping. Please read this before opening a pull request.
 ## Branches
 
 - **Open your pull request against `dev`, not `main`.** `main` is protected and only
-  accepts pull requests from `dev` or a maintainer's `release/*` branch; a PR into `main`
-  from any other branch fails the
+  accepts pull requests from `dev`; a PR into `main` from any other branch fails the
   **Source branch** check. If you opened one by mistake, change its base branch to `dev`
   (Edit, next to the PR title).
 - Fork the repo, branch from `dev` and push your branch to your fork.
@@ -57,4 +56,4 @@ The **Version consistency** check fails if these do not match.
 | `ESLint JS/JSON/MD` | the openwrt/luci ESLint config over the extracted app files and the docs |
 | `Version consistency` | VERSION, README and CHANGELOG agree |
 | `Commit messages` | commit body present, subject and line lengths |
-| `Source branch` | PRs into `main` come from this repo's `dev` or `release/*` |
+| `Source branch` | PRs into `main` come from this repo's `dev` |
