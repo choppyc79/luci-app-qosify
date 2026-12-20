@@ -2258,7 +2258,8 @@ return view.extend({
 						var button=this;
 						button.disabled=true;
 						return self.downloadBackup().finally(function(){button.disabled=false;});
-					}},_('Download all configs (.zip)'))
+					}},_('Download all configs (.zip)')),' ',
+					self.restoreButton()
 				])
 			],{'class':'qos-box','id':'qos-ad-bk'}),
 			sect(_('Maintenance'),[
@@ -2395,8 +2396,7 @@ return view.extend({
 			if(!go)return null;
 			self.lock();
 			ui.showModal(_('Uploading'),[E('p',{},_('Reading and validating files...'))]);
-			var warns=[],data={},reload=false,defaults=false;
-			var a=activeRuleNames(self.ruleFiles);
+			var data={};
 			return Promise.all(items.map(function(it){
 				return readUpload(it[1]).then(function(d){
 					var e=it[0]==='qosify'?validateUci(d):validateRules(d);
@@ -2404,32 +2404,8 @@ return view.extend({
 					data[it[0]]=d;
 				});
 			})).then(function(){
-				return items.reduce(function(p,it){
-					return p.then(function(){
-						var name=it[0],d=data[name];
-						if(name==='qosify'){
-							reload=true;
-							return callUciRevert('qosify').then(function(){return restoreConfig('qosify',d);}).then(function(){
-								uci.unload('qosify');
-								return uci.load('qosify');
-							});
-						}
-						ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
-						if(name===DEFAULT_RULES)defaults=true;
-						else if(!a||a.indexOf(name)>=0)reload=true;
-						return restoreConfig(name,d).then(function(){
-							self.ruleDrafts.delete(name);
-							RULE_COUNTS.delete(name);
-						});
-					});
-				},Promise.resolve());
-			}).then(function(){
-				// An uploaded default rule set replaces the active set, as Reset does,
-				// unless a config came with it: that config names the set to load.
-				if(defaults&&data.qosify==null)return self.activateRules(DEFAULT_RULES,true);
-			}).then(function(){
-				if(reload||defaults)return self.applyService();
-			}).then(function(){
+				return self.writeFiles(items.map(function(it){return [it[0],data[it[0]]];}));
+			}).then(function(warns){
 				self.staged.clear();
 				ui.hideModal();
 				notify(_('%s uploaded, qosify reloaded.').format(items.map(function(it){return configPath(it[0]);}).join(' & ')),'info');
@@ -2441,6 +2417,105 @@ return view.extend({
 				return self.refreshAll();
 			}).finally(function(){self.unlock();self.stagedUi();});
 		});
+	},
+
+	// Writes checked [name,text] pairs, the config first, and reloads qosify once.
+	// Resolves with the rule warnings to show.
+	writeFiles:function(list){
+		var self=this,warns=[],reload=false,defaults=false,config=false;
+		var a=activeRuleNames(self.ruleFiles);
+		return list.reduce(function(p,it){
+			return p.then(function(){
+				var name=it[0],d=it[1];
+				if(name==='qosify'){
+					reload=config=true;
+					return callUciRevert('qosify').then(function(){return restoreConfig('qosify',d);}).then(function(){
+						uci.unload('qosify');
+						return uci.load('qosify');
+					});
+				}
+				ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
+				if(name===DEFAULT_RULES)defaults=true;
+				else if(!a||a.indexOf(name)>=0)reload=true;
+				return restoreConfig(name,d).then(function(){
+					self.ruleDrafts.delete(name);
+					RULE_COUNTS.delete(name);
+				});
+			});
+		},Promise.resolve()).then(function(){
+			// An uploaded default rule set replaces the active set, as Reset does,
+			// unless a config came with it: that config names the set to load.
+			if(defaults&&!config)return self.activateRules(DEFAULT_RULES,true);
+		}).then(function(){
+			if(reload||defaults)return self.applyService();
+		}).then(function(){return warns;});
+	},
+
+	// A backup .zip holds etc/config/qosify and etc/qosify/*.conf, maybe under a
+	// folder when it was zipped again. Only the files Upload & Apply takes are used,
+	// each checked the same way; nothing is written unless every one passes.
+	restoreButton:function(){
+		var self=this;
+		var fi=E('input',{'type':'file','accept':'.zip,application/zip','style':'display:none','change':function(){
+			var f=fi.files[0];
+			fi.value='';
+			if(f)return self.restoreBackup(f);
+		}});
+		return E('span',{},[fi,E('button',{'class':'cbi-button','disabled':this.readonly?'':null,'click':function(){fi.click();}},
+			_('Restore from .zip…'))]);
+	},
+
+	restoreBackup:async function(f){
+		var list=[],skipped=[];
+		try{
+			if(f.size>1048576)throw new Error(_('File too large (max 1MB)'));
+			var decoder=new TextDecoder('utf-8',{fatal:true}),seen={};
+			var entries=await zip.read(await f.arrayBuffer(),64,65536);
+			entries.forEach(function(e){
+				var p=e.path.replace(/\\/g,'/'),m=p.match(/(?:^|\/)etc\/(?:config\/(qosify)|qosify\/([^/]+))$/);
+				var name=m?(m[1]||m[2]):null;
+				if(!name||(name!=='qosify'&&name!==DEFAULT_RULES&&!RULE_SLOT.test(name))){skipped.push(e.path);return;}
+				if(seen[name])throw new Error(_('%s is in the ZIP more than once.').format(configPath(name)));
+				seen[name]=true;
+				var d;
+				try{d=decoder.decode(e.bytes).replace(/\r\n/g,'\n');}
+				catch(err){throw new Error(_('%s: %s').format(configPath(name),_('Binary content rejected')),{cause:err});}
+				if(!d.length)throw new Error(_('%s: %s').format(configPath(name),_('Empty file')));
+				var v=name==='qosify'?validateUci(d):validateRules(d);
+				if(v)throw new Error(configPath(name)+': '+v);
+				list.push([name,d]);
+			});
+			if(!list.length)throw new Error(_('The ZIP holds no qosify config or rules files.'));
+		}
+		catch(e){
+			notify(_('Restore failed: %s').format(e.message||e),'danger');
+			return;
+		}
+		var self=this;
+		list.sort(function(a,b){return (a[0]==='qosify'?0:1)-(b[0]==='qosify'?0:1);});
+		var paths=list.map(function(it){return configPath(it[0]);}).join(', ');
+		var dirty=list.some(function(it){var d=self.ruleDrafts.get(it[0]);return d&&d.text!==d.original;});
+		var go=await confirmDialog(_('Restore from .zip'),
+			_('From %s: %s.').format(f.name,paths)+' '+
+			_('These files on the router are replaced and qosify is reloaded. Other rules files are kept. Download a copy first if you need one.')+
+			(dirty?' '+_('Unsaved changes to a file in the Rules editor are discarded.'):''),
+			_('Restore and apply'),true);
+		if(!go)return;
+		self.lock();
+		ui.showModal(_('Restoring'),[E('p',{},_('Writing files and reloading qosify...'))]);
+		try{
+			var warns=await self.writeFiles(list);
+			ui.hideModal();
+			notify(_('%s restored, qosify reloaded.').format(paths),'info');
+			if(skipped.length)notify(_('Left out of the restore: %s').format(skipped.join(', ')),'warning');
+			warns.forEach(function(t){notify(t,'warning');});
+		}
+		catch(e){
+			ui.hideModal();
+			notify(_('Restore failed: %s').format(e.message||e),'danger');
+		}
+		try{await self.refreshAll();}
+		finally{self.unlock();}
 	},
 
 	freeSlots:function(){
