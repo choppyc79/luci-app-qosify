@@ -28,7 +28,7 @@ Run the same checks as CI before you push:
 shellcheck -s dash -S warning qosify-luci.sh .github/scripts/*.sh
 busybox ash -n qosify-luci.sh
 sh .github/scripts/extract.sh build/extracted
-npm install && npm run lint
+npm ci && npm run lint
 ```
 
 ## Version and changelog
