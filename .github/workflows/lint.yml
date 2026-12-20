@@ -65,7 +65,7 @@ jobs:
           v=$(sed -n 's/^VERSION="\(.*\)"/\1/p' qosify-luci.sh)
           [ -n "$v" ] || { echo "VERSION not found"; exit 1; }
           grep -q "Current version: \*\*$v\*\*" README.md || { echo "README.md is not at $v"; exit 1; }
-          grep -q "^## v$v " CHANGELOG.md || { echo "CHANGELOG.md has no v$v entry"; exit 1; }
+          grep -Eq "^## v$v — [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md || { echo "CHANGELOG.md has no '## v$v — YYYY-MM-DD' entry"; exit 1; }
 
   commits:
     name: Commit messages
