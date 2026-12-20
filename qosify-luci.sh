@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.37"
+VERSION="3.2.38"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -5068,6 +5068,7 @@ install_all() {
 	not_pkg
 	clean_legacy
 	install_deps
+	official_note
 	install_templates
 	install_defaults
 	install_menu
@@ -5169,6 +5170,15 @@ apk_pkg() {
 	fi
 }
 
+# The next releases ship luci-app-qosify in the official feed. Only a note,
+# so the installer and the early-access feed keep working as before.
+official_note() {
+	command -v apk >/dev/null 2>&1 || return 0
+	apk policy luci-app-qosify 2>/dev/null | grep -E '^    https?://' |
+		grep -vq "$FEED_URL/" || return 0
+	echo "[*] Your release's own feed has luci-app-qosify. To use it instead, run: apk add luci-app-qosify"
+}
+
 fetch() {
 	if command -v wget >/dev/null 2>&1; then
 		wget -q -O "$2" "$1"
@@ -5216,6 +5226,7 @@ feed_switch() {
 	echo "[*] Installing luci-app-qosify from the $1 feed..."
 	if command -v apk >/dev/null 2>&1; then
 		apk update >/dev/null 2>&1
+		official_note
 		apk add -u "$(apk_pkg)" || exit 1
 	else
 		opkg update >/dev/null 2>&1
