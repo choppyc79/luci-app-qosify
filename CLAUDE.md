@@ -82,6 +82,8 @@ sh .github/scripts/check_commits.sh origin/dev HEAD
   with lines of 100 characters or fewer.
 - Author, committer and `Signed-off-by` are Ash's real name and email, as in the existing `Signed-off-by`
   lines. Set `git config user.name` and `user.email` to match before committing.
+- Never add a `Claude-Session:` line or any Claude session link to a commit, PR or file. A
+  `Co-Authored-By: Claude` line is fine, as it discloses AI use.
 - Force-push only after Ash's OK, and only with `git push --force-with-lease --force-if-includes`.
 
 ## Upstream (openwrt/luci)
