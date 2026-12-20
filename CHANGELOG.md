@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.38 — 2026-12-20
+
+- **Installer**: On apk, `install` and `feed` print a note when the release's own feed carries
+  `luci-app-qosify`, naming `apk add luci-app-qosify` as the way to use it. Nothing else changes.
+
 ## v3.2.37 — 2026-12-20
 
 - **Advanced**: New **Restore from .zip…** button restores a **Download all configs (.zip)** backup. The config
