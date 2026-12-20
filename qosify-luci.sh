@@ -5026,6 +5026,7 @@ migrate_pkg() {
 
 FEED_URL="https://choppyc79.github.io/luci-app-qosify"
 APK_FEEDS="/etc/apk/repositories.d/customfeeds.list"
+OPKG_FEEDS="/etc/opkg/customfeeds.conf"
 
 # The official feed's luci-app-qosify has a higher version, so this feed's
 # package is only picked through its @qosify tag.
@@ -5037,11 +5038,69 @@ apk_pkg() {
 	fi
 }
 
+fetch() {
+	if command -v wget >/dev/null 2>&1; then
+		wget -q -O "$2" "$1"
+	else
+		curl -fsS -o "$2" "$1"
+	fi
+}
+
+# Keep one line for this feed, so a second run or a switch never leaves both
+# feeds listed (the package manager would then pick the higher version).
+set_feed_line() {
+	[ -f "$1" ] || : > "$1"
+	sed -i "\#$FEED_URL/#d" "$1"
+	echo "$2" >> "$1"
+}
+
+feed_switch() {
+	case "$1" in
+		stable|testing) ;;
+		*) echo "Usage: $0 feed {stable|testing}"; exit 1 ;;
+	esac
+	echo "===== qosify LuCI feed: $1 ====="
+	if command -v apk >/dev/null 2>&1; then
+		key=/etc/apk/keys/qosify-feed-apk.pem
+		if [ ! -s "$key" ]; then
+			fetch "$FEED_URL/keys/qosify-feed-apk.pem" "$key" || {
+				rm -f "$key"; echo "[ERROR] Could not download the feed key"; exit 1; }
+		fi
+		set_feed_line "$APK_FEEDS" "@qosify $FEED_URL/$1/apk/packages.adb"
+	elif command -v opkg >/dev/null 2>&1; then
+		key=$(mktemp) || exit 1
+		if ! fetch "$FEED_URL/keys/qosify-feed-usign.pub" "$key" || ! opkg-key add "$key"; then
+			rm -f "$key"; echo "[ERROR] Could not add the feed key"; exit 1
+		fi
+		rm -f "$key"
+		set_feed_line "$OPKG_FEEDS" "src/gz qosify_luci $FEED_URL/$1/ipk"
+	else
+		echo "[ERROR] No supported package manager"; exit 1
+	fi
+	echo "[OK] Using the $1 feed"
+	if ! pkg_installed && [ -f "$VIEW_DIR/main.js" ]; then
+		migrate_pkg
+		return
+	fi
+	echo "[*] Installing luci-app-qosify from the $1 feed..."
+	if command -v apk >/dev/null 2>&1; then
+		apk update >/dev/null 2>&1
+		apk add -u "$(apk_pkg)" || exit 1
+	else
+		opkg update >/dev/null 2>&1
+		opkg install luci-app-qosify || exit 1
+	fi
+	restart_luci_services
+	echo "[*] A newer build you already have stays until this feed reaches its version."
+	echo "[*] Refresh your browser (Ctrl+F5)."
+}
+
 case "$1" in
 	install) install_all ;;
 	uninstall) uninstall_all ;;
 	migrate) migrate_pkg ;;
 	reset) not_pkg; install_templates; force_defaults; qosify_apply ;;
 	files) install_files ;;
-	*) echo "Usage: $0 {install|uninstall|migrate|reset|files}" ;;
+	feed) feed_switch "$2" ;;
+	*) echo "Usage: $0 {install|uninstall|migrate|reset|files|feed stable|feed testing}" ;;
 esac
