@@ -8,7 +8,7 @@ on one page under **Network → qosify**: turn shaping on, set your bandwidth, e
 classification rules, and watch what qosify is doing. Every setting is a real qosify option —
 nothing is added on top.
 
-Current version: **3.2.36** — see [CHANGELOG.md](CHANGELOG.md).
+Current version: **3.2.37** — see [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
@@ -223,6 +223,11 @@ qosify is stopped the tab is cleared rather than showing stale numbers.
   directories. A filename containing a backslash produces a ZIP error because some
   extractors interpret it as a directory separator.
 - **Restore** — upload a replacement file (64 KB max, checked before it is applied).
+- **Restore from .zip** — restore a backup ZIP in one go. The config and the `00-defaults.conf` and
+  `01-` to `05-` rules files in it replace the files of the same name and qosify reloads once; other
+  rules files on the router are kept, and anything else in the ZIP is left out with a warning. Each
+  file is checked as an upload is, and nothing is written unless all pass. ZIPs made again by a
+  desktop tool (deflated, or under a top folder) work too. Encrypted and ZIP64 files are refused.
 - **Maintenance** — **Check Devices** picks up a device that appeared after qosify started, without
   a restart.
 - **Defaults** — reset both files to qosify defaults, after a confirmation.
@@ -286,7 +291,7 @@ Translations are done on Weblate and ship as
 | `/etc/config/qosify` | qosify config — defaults, classes, interfaces, devices |
 | `/etc/qosify/*.conf` | Classification rules |
 | `/www/luci-static/resources/view/qosify/main.js` | The page |
-| `/www/luci-static/resources/view/qosify/zip.js` | Browser ZIP writer |
+| `/www/luci-static/resources/view/qosify/zip.js` | Browser ZIP writer and reader |
 | `/www/luci-static/resources/view/qosify/qosify.css` | Its stylesheet |
 | `/www/luci-static/resources/view/status/include/75_qosify.js` | The Status → Overview card |
 | `/usr/share/luci/menu.d/luci-app-qosify.json` | Menu entry |
