@@ -50,7 +50,7 @@ jobs:
       - name: Extract embedded app files
         run: sh .github/scripts/extract.sh build/extracted
 
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
 
       - run: npm run lint
 
