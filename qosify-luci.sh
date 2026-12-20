@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.36"
+VERSION="3.2.37"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -634,8 +634,64 @@ return baseclass.extend({
 		end.setUint32(12,dirSize,true);
 		end.setUint32(16,offset,true);
 		return new Blob(entries.concat(directory,[end.buffer]),{type:'application/zip'});
+	},
+
+	// Reads stored or deflated entries, as written by this app or a desktop ZIP tool.
+	// Each entry is checked against its size limit and CRC; ZIP64, encryption and
+	// other methods are refused. Folders are left out.
+	read:async function(buffer,maxFiles,maxSize){
+		var view=new DataView(buffer),bytes=new Uint8Array(buffer),end=-1;
+		for(var i=bytes.length-22;i>=Math.max(0,bytes.length-22-0xffff);i--)
+			if(view.getUint32(i,true)===0x06054b50){end=i;break;}
+		if(end<0)throw new Error(_('Not a ZIP file.'));
+		var count=view.getUint16(end+10,true),pos=view.getUint32(end+16,true),out=[];
+		var decoder=new TextDecoder('utf-8',{fatal:true});
+		if(count>maxFiles)throw new Error(_('The ZIP holds more than %d files.').format(maxFiles));
+		for(var n=0;n<count;n++){
+			if(pos+46>end||view.getUint32(pos,true)!==0x02014b50)throw new Error(_('The ZIP file is damaged.'));
+			var flags=view.getUint16(pos+8,true),method=view.getUint16(pos+10,true),crc=view.getUint32(pos+16,true);
+			var csize=view.getUint32(pos+20,true),size=view.getUint32(pos+24,true),nlen=view.getUint16(pos+28,true);
+			var at=view.getUint32(pos+42,true),raw=bytes.subarray(pos+46,pos+46+nlen);
+			var path=flags&0x800?decoder.decode(raw):String.fromCharCode.apply(null,raw);
+			pos+=46+nlen+view.getUint16(pos+30,true)+view.getUint16(pos+32,true);
+			if(/\/$/.test(path))continue;
+			if(flags&1)throw new Error(_('%s is encrypted.').format(path));
+			if(method!==0&&method!==8)throw new Error(_('%s uses an unsupported compression method.').format(path));
+			if(size>maxSize)throw new Error(_('%s is larger than %d bytes.').format(path,maxSize));
+			if(at+30>end||view.getUint32(at,true)!==0x04034b50)throw new Error(_('The ZIP file is damaged.'));
+			var start=at+30+view.getUint16(at+26,true)+view.getUint16(at+28,true);
+			if(start+csize>end)throw new Error(_('The ZIP file is damaged.'));
+			var data=bytes.subarray(start,start+csize);
+			if(method===8)data=await inflate(data,size);
+			if(data.length!==size||crc32(data)!==crc)throw new Error(_('%s failed its CRC check.').format(path));
+			out.push({path:path,bytes:data});
+		}
+		return out;
 	}
 });
+
+// Stops as soon as the output passes the size the directory gives, so a ZIP bomb
+// cannot fill the browser's memory.
+async function inflate(data,size){
+	if(typeof DecompressionStream!=='function')
+		throw new Error(_('This browser cannot unpack compressed ZIP files. Use the app\'s own backup.'));
+	var reader=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+	var out=new Uint8Array(size),got=0;
+	try{
+		for(;;){
+			var r=await reader.read();
+			if(r.done)break;
+			if(got+r.value.length>size)throw new Error(_('An entry is larger than the ZIP says.'));
+			out.set(r.value,got);
+			got+=r.value.length;
+		}
+	}
+	catch(e){
+		reader.cancel().catch(function(){});
+		throw e instanceof TypeError?new Error(_('An entry could not be unpacked.'),{cause:e}):e;
+	}
+	return out.subarray(0,got);
+}
 JSEOF
 }
 
@@ -2202,7 +2258,8 @@ return view.extend({
 						var button=this;
 						button.disabled=true;
 						return self.downloadBackup().finally(function(){button.disabled=false;});
-					}},_('Download all configs (.zip)'))
+					}},_('Download all configs (.zip)')),' ',
+					self.restoreButton()
 				])
 			],{'class':'qos-box','id':'qos-ad-bk'}),
 			sect(_('Maintenance'),[
@@ -2339,8 +2396,7 @@ return view.extend({
 			if(!go)return null;
 			self.lock();
 			ui.showModal(_('Uploading'),[E('p',{},_('Reading and validating files...'))]);
-			var warns=[],data={},reload=false,defaults=false;
-			var a=activeRuleNames(self.ruleFiles);
+			var data={};
 			return Promise.all(items.map(function(it){
 				return readUpload(it[1]).then(function(d){
 					var e=it[0]==='qosify'?validateUci(d):validateRules(d);
@@ -2348,32 +2404,8 @@ return view.extend({
 					data[it[0]]=d;
 				});
 			})).then(function(){
-				return items.reduce(function(p,it){
-					return p.then(function(){
-						var name=it[0],d=data[name];
-						if(name==='qosify'){
-							reload=true;
-							return callUciRevert('qosify').then(function(){return restoreConfig('qosify',d);}).then(function(){
-								uci.unload('qosify');
-								return uci.load('qosify');
-							});
-						}
-						ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
-						if(name===DEFAULT_RULES)defaults=true;
-						else if(!a||a.indexOf(name)>=0)reload=true;
-						return restoreConfig(name,d).then(function(){
-							self.ruleDrafts.delete(name);
-							RULE_COUNTS.delete(name);
-						});
-					});
-				},Promise.resolve());
-			}).then(function(){
-				// An uploaded default rule set replaces the active set, as Reset does,
-				// unless a config came with it: that config names the set to load.
-				if(defaults&&data.qosify==null)return self.activateRules(DEFAULT_RULES,true);
-			}).then(function(){
-				if(reload||defaults)return self.applyService();
-			}).then(function(){
+				return self.writeFiles(items.map(function(it){return [it[0],data[it[0]]];}));
+			}).then(function(warns){
 				self.staged.clear();
 				ui.hideModal();
 				notify(_('%s uploaded, qosify reloaded.').format(items.map(function(it){return configPath(it[0]);}).join(' & ')),'info');
@@ -2385,6 +2417,105 @@ return view.extend({
 				return self.refreshAll();
 			}).finally(function(){self.unlock();self.stagedUi();});
 		});
+	},
+
+	// Writes checked [name,text] pairs, the config first, and reloads qosify once.
+	// Resolves with the rule warnings to show.
+	writeFiles:function(list){
+		var self=this,warns=[],reload=false,defaults=false,config=false;
+		var a=activeRuleNames(self.ruleFiles);
+		return list.reduce(function(p,it){
+			return p.then(function(){
+				var name=it[0],d=it[1];
+				if(name==='qosify'){
+					reload=config=true;
+					return callUciRevert('qosify').then(function(){return restoreConfig('qosify',d);}).then(function(){
+						uci.unload('qosify');
+						return uci.load('qosify');
+					});
+				}
+				ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
+				if(name===DEFAULT_RULES)defaults=true;
+				else if(!a||a.indexOf(name)>=0)reload=true;
+				return restoreConfig(name,d).then(function(){
+					self.ruleDrafts.delete(name);
+					RULE_COUNTS.delete(name);
+				});
+			});
+		},Promise.resolve()).then(function(){
+			// An uploaded default rule set replaces the active set, as Reset does,
+			// unless a config came with it: that config names the set to load.
+			if(defaults&&!config)return self.activateRules(DEFAULT_RULES,true);
+		}).then(function(){
+			if(reload||defaults)return self.applyService();
+		}).then(function(){return warns;});
+	},
+
+	// A backup .zip holds etc/config/qosify and etc/qosify/*.conf, maybe under a
+	// folder when it was zipped again. Only the files Upload & Apply takes are used,
+	// each checked the same way; nothing is written unless every one passes.
+	restoreButton:function(){
+		var self=this;
+		var fi=E('input',{'type':'file','accept':'.zip,application/zip','style':'display:none','change':function(){
+			var f=fi.files[0];
+			fi.value='';
+			if(f)return self.restoreBackup(f);
+		}});
+		return E('span',{},[fi,E('button',{'class':'cbi-button','disabled':this.readonly?'':null,'click':function(){fi.click();}},
+			_('Restore from .zip…'))]);
+	},
+
+	restoreBackup:async function(f){
+		var list=[],skipped=[];
+		try{
+			if(f.size>1048576)throw new Error(_('File too large (max 1MB)'));
+			var decoder=new TextDecoder('utf-8',{fatal:true}),seen={};
+			var entries=await zip.read(await f.arrayBuffer(),64,65536);
+			entries.forEach(function(e){
+				var p=e.path.replace(/\\/g,'/'),m=p.match(/(?:^|\/)etc\/(?:config\/(qosify)|qosify\/([^/]+))$/);
+				var name=m?(m[1]||m[2]):null;
+				if(!name||(name!=='qosify'&&name!==DEFAULT_RULES&&!RULE_SLOT.test(name))){skipped.push(e.path);return;}
+				if(seen[name])throw new Error(_('%s is in the ZIP more than once.').format(configPath(name)));
+				seen[name]=true;
+				var d;
+				try{d=decoder.decode(e.bytes).replace(/\r\n/g,'\n');}
+				catch(err){throw new Error(_('%s: %s').format(configPath(name),_('Binary content rejected')),{cause:err});}
+				if(!d.length)throw new Error(_('%s: %s').format(configPath(name),_('Empty file')));
+				var v=name==='qosify'?validateUci(d):validateRules(d);
+				if(v)throw new Error(configPath(name)+': '+v);
+				list.push([name,d]);
+			});
+			if(!list.length)throw new Error(_('The ZIP holds no qosify config or rules files.'));
+		}
+		catch(e){
+			notify(_('Restore failed: %s').format(e.message||e),'danger');
+			return;
+		}
+		var self=this;
+		list.sort(function(a,b){return (a[0]==='qosify'?0:1)-(b[0]==='qosify'?0:1);});
+		var paths=list.map(function(it){return configPath(it[0]);}).join(', ');
+		var dirty=list.some(function(it){var d=self.ruleDrafts.get(it[0]);return d&&d.text!==d.original;});
+		var go=await confirmDialog(_('Restore from .zip'),
+			_('From %s: %s.').format(f.name,paths)+' '+
+			_('These files on the router are replaced and qosify is reloaded. Other rules files are kept. Download a copy first if you need one.')+
+			(dirty?' '+_('Unsaved changes to a file in the Rules editor are discarded.'):''),
+			_('Restore and apply'),true);
+		if(!go)return;
+		self.lock();
+		ui.showModal(_('Restoring'),[E('p',{},_('Writing files and reloading qosify...'))]);
+		try{
+			var warns=await self.writeFiles(list);
+			ui.hideModal();
+			notify(_('%s restored, qosify reloaded.').format(paths),'info');
+			if(skipped.length)notify(_('Left out of the restore: %s').format(skipped.join(', ')),'warning');
+			warns.forEach(function(t){notify(t,'warning');});
+		}
+		catch(e){
+			ui.hideModal();
+			notify(_('Restore failed: %s').format(e.message||e),'danger');
+		}
+		try{await self.refreshAll();}
+		finally{self.unlock();}
 	},
 
 	freeSlots:function(){

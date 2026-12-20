@@ -3,6 +3,14 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.37 — 2026-12-20
+
+- **Advanced**: New **Restore from .zip…** button restores a **Download all configs (.zip)** backup. The config
+  and the `00-defaults.conf` and `01-` to `05-` rules files in it replace the files of the same name, with the
+  same checks as Upload & Apply, and qosify reloads once. Other rules files on the router are kept, and other
+  files in the ZIP are left out with a warning. Nothing is written unless every file passes. A ZIP made again on
+  Windows works too; each entry's size and CRC are checked.
+
 ## v3.2.36 — 2026-12-20
 
 - **Installer**: New `feed stable` and `feed testing` commands set the early-access feed. They add the feed key
