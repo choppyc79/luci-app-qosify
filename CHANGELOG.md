@@ -3,6 +3,129 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.35 — 2026-12-19
+
+- **Advanced**: Make active now also replaces an `option defaults` line, quoted names such as `config 'defaults'`,
+  and the `defaults` of a second defaults section. Before, those kept the old glob and qosify still loaded every
+  rules file.
+- **Advanced**: Upload & Apply with both the config and `00-defaults.conf` keeps the rule set the uploaded config
+  names. Only an upload of `00-defaults.conf` on its own makes it the only active file.
+- **Service**: Start, Stop and Restart are judged by whether qosify is running afterwards, not by the init
+  script's exit code. On 24.10 a start that worked could exit 1, show an error and skip the config push.
+
+## v3.2.34 — 2026-12-19
+
+- **Advanced**: Upload on a row now picks the file and shows it on that row (× removes it); Upload & Apply under
+  the table sends every picked file at once, so the config and a rules file can go up together as before. All
+  files are checked first, the config is written before the rules, and qosify reloads once. Upload new rules file
+  still uploads straight away.
+
+## v3.2.33 — 2026-12-19
+
+- **Advanced**: Make active shows only on the rules files in `/etc/qosify`; the `/etc/config/qosify` row leaves an
+  empty slot, so the Download, Upload and Delete buttons stay in line.
+
+## v3.2.32 — 2026-12-19
+
+- **Footstrap**: the Rules file select sits beside its label instead of at the far right of the box. Footstrap
+  spreads a `.cbi-value` row with `justify-content: space-between` and adds a line under it, so the Rules editor
+  and quick settings rows now set both explicitly.
+
+## v3.2.31 — 2026-12-19
+
+- **Docs**: the README says what happens when a rules file names a class that is not in the config: a warning,
+  the file is still saved, and qosify skips the lines it cannot parse.
+
+## v3.2.30 — 2026-12-19
+
+- **Advanced and Rules**: uploading over the file open in the Rules editor reloads it there, so the editor no
+  longer stays locked on a file that was replaced, and the upload warns before it discards unsaved edits.
+
+## v3.2.29 — 2026-12-19
+
+- **Advanced**: fix the Make active, Upload, Delete and Upload new rules file buttons always being greyed out.
+  An enabled button was given `disabled="false"`, which the browser reads as disabled.
+
+## v3.2.28 — 2026-12-19
+
+- **Advanced**: Backup, Restore and Rules files become one Config and rules files table. Each row has fixed
+  Make active, Download, Upload and Delete buttons, greyed out where they do not apply, and Download all configs
+  (.zip) stays. Upload replaces that file in place; uploading `00-defaults.conf` also makes it the only active
+  file. Upload new rules file asks for a free slot `01` to `05`, so extra files sort after `00-defaults.conf`
+  and there are at most five. The rpcd plugin lets restore create or replace those slot names.
+
+## v3.2.27 — 2026-12-19
+
+- **Advanced**: uploading a rules file now makes `00-defaults.conf` the only active rule set, as Reset does,
+  instead of leaving every `*.conf` loaded.
+
+## v3.2.26 — 2026-12-19
+
+- **Advanced**: a new Rules files section lists every file in `/etc/qosify` with Make active and Delete buttons.
+  Make active points `list defaults` at that file; Delete removes the file after a confirmation. `00-defaults.conf`
+  cannot be deleted, and deleting the only active file switches back to it first. The rpcd plugin gains a
+  `delete` method, limited to rules files other than `00-defaults.conf`, and the write ACL lists it.
+
+## v3.2.25 — 2026-12-19
+
+- **Advanced**: Reset to defaults now loads only `00-defaults.conf`. It used to restore the template's
+  `/etc/qosify/*.conf`, which left every other rules file active too. Other rules files stay on disk, not active.
+
+## v3.2.24 — 2026-12-19
+
+- **Package**: add an MIT `LICENSE` file and `PKG_LICENSE_FILES`, so the package carries its licence text.
+
+## v3.2.23 — 2026-12-19
+
+- **Security**: the write ACL no longer grants `rc.init`, which cannot be limited to one script. The app runs
+  `/etc/init.d/qosify` through `file.exec`, granted for that path only.
+- **Security**: a rules file name is shown as text on the Overview, not parsed as markup.
+- **Save**: when the config is written but qosify cannot apply it, the message says so instead of
+  "Save failed", and the editor keeps the saved text.
+- **Clear configuration**: qosify is stopped and cleaned up before the file is emptied, so the qdiscs and
+  the ifb devices are removed.
+- **Overview**: a DNS dump that does not answer keeps the table instead of showing "No DNS entries.", and a
+  Dynamic Entries refresh after an add or remove waits for the one in flight.
+- **Config checks**: one shared test for a `config` line that allows indents and tabs; `disabled` is read the
+  way `config_get_bool` reads it, in lower case only; a class and an alias can no longer share a name, and
+  `tcp_default` and `udp_default` are refused.
+- **Translations**: tin names and the Counters and Dynamic Entries table headers go through `_()`.
+- **Style**: the Rules editor selects get their `--qos-ctl` height.
+- **Installer**: `migrate` removes a half-registered package, restores the script install and exits non-zero
+  when the package install fails.
+- **Package and CI**: the Makefile finds `qosify-luci.sh` next to itself; the feed build is skipped without a
+  signing key; publishing runs one job at a time and only from main or dev; lint uses `npm ci`.
+
+## v3.2.22 — 2026-12-19
+
+- **Rules**: the Rules file select opens on the active rule set, so it matches the Overview instead of
+  starting on `00-defaults.conf`.
+
+## v3.2.21 — 2026-12-19
+
+- **Rules**: a new box under the Rules file select, ticked by default, makes the file you save the active rule set.
+  Save & Apply then points `list defaults` in `/etc/config/qosify` at that one file, so qosify loads only it
+  instead of every `*.conf`. A file name with a space is written with `?` in its place, because qosify.init
+  splits the list on whitespace.
+- **Overview**: the Service table has an Active rule set row, and the Files table reads Active or Not active.
+  The Entries column now counts rules for every file, not only ones opened in the editor.
+
+## v3.2.20 — 2026-12-19
+
+- **Rules**: the Rules editor sits in a box like Quick Add and Dynamic Entries, with the Rules file select on one line
+  beside its label, a textarea drawn with the theme's border and background, and the buttons on the right.
+
+## v3.2.19 — 2026-12-19
+
+- Edit existing rule files from `/etc/qosify` with per-file drafts and overwrite checks.
+- Download the saved UCI config and all rule files together as a ZIP.
+- Restrict access to config files through a dedicated rpcd plugin.
+
+## v3.2.18 — 2026-12-19
+
+- The button bars that close the quick settings, Config, Rules and Advanced cards take equal padding above and
+  below, so Save & Apply no longer sits at the foot of Bootstrap's filled bar. 3.2.16 had zeroed the bottom padding
+
 ## v3.2.17 — 2026-12-18
 
 - **Overview and Advanced**: table headers have the same cell padding as the rows, so column titles no longer

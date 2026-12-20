@@ -1,8 +1,9 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-qosify
-PKG_VERSION:=$(shell sed -n 's/^VERSION="\(.*\)"/\1/p' $(CURDIR)/qosify-luci.sh)
-PKG_RELEASE:=3
+THIS_DIR:=$(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+PKG_VERSION:=$(shell sed -n 's/^VERSION="\(.*\)"/\1/p' $(THIS_DIR)qosify-luci.sh)
+PKG_RELEASE:=1
 
 PKG_MAINTAINER:=Ash Clarke <clarkeaj@hotmail.co.uk>
 PKG_LICENSE:=MIT
@@ -15,7 +16,7 @@ define Package/luci-app-qosify
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=LuCI interface for qosify
-  DEPENDS:=+qosify +luci-base
+  DEPENDS:=+qosify +luci-base +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci
   PKGARCH:=all
 endef
 
@@ -40,26 +41,32 @@ define Build/Compile
 		. ./qosify-luci.sh >/dev/null; \
 		MENU_DIR=$(PKG_BUILD_DIR)/root/usr/share/luci/menu.d; \
 		ACL_DIR=$(PKG_BUILD_DIR)/root/usr/share/rpcd/acl.d; \
+		RPC_DIR=$(PKG_BUILD_DIR)/root/usr/share/rpcd/ucode; \
 		VIEW_DIR=$(PKG_BUILD_DIR)/root/www/luci-static/resources/view/qosify; \
 		STATUS_DIR=$(PKG_BUILD_DIR)/root/www/luci-static/resources/view/status/include; \
 		TPL_DIR=$(PKG_BUILD_DIR)/root/usr/share/qosify-luci; \
 		install_templates >/dev/null; \
 		install_menu >/dev/null; \
 		install_acl >/dev/null; \
+		install_rpc >/dev/null; \
+		install_zip >/dev/null; \
 		install_view >/dev/null; \
 		install_status >/dev/null )
 endef
 
 define Package/luci-app-qosify/install
 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d $(1)/usr/share/rpcd/acl.d \
+		$(1)/usr/share/rpcd/ucode \
 		$(1)/usr/share/qosify-luci $(1)/www/luci-static/resources/view/qosify \
 		$(1)/www/luci-static/resources/view/status/include
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/luci/menu.d/luci-app-qosify.json $(1)/usr/share/luci/menu.d/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/rpcd/acl.d/luci-app-qosify.json $(1)/usr/share/rpcd/acl.d/
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/rpcd/ucode/qosify-files $(1)/usr/share/rpcd/ucode/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/qosify-luci/qosify $(1)/usr/share/qosify-luci/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/qosify-luci/00-defaults.conf $(1)/usr/share/qosify-luci/
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/root/usr/share/qosify-luci/cleanup $(1)/usr/share/qosify-luci/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/www/luci-static/resources/view/qosify/main.js $(1)/www/luci-static/resources/view/qosify/
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/www/luci-static/resources/view/qosify/zip.js $(1)/www/luci-static/resources/view/qosify/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/www/luci-static/resources/view/qosify/qosify.css $(1)/www/luci-static/resources/view/qosify/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/www/luci-static/resources/view/status/include/75_qosify.js $(1)/www/luci-static/resources/view/status/include/
 endef
