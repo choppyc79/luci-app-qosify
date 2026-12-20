@@ -82,7 +82,9 @@ sh .github/scripts/check_commits.sh origin/dev HEAD
 
 ## Workflow and PRs, step by step
 
-`main` is the master branch: the stable, released code and the default branch. `dev` is the working branch.
+`dev` is the working branch. `main` is this repo's stable, released code and its default branch. "master" means
+openwrt/luci's upstream `master` branch, where `applications/luci-app-qosify` lives; it is reached only through
+step 5.
 
 1. **Work on dev.** All work is committed straight to `dev`. A branch, when one is really needed, is cut from
    `dev`. Each push to `dev` builds the `testing` package feed.
@@ -95,7 +97,7 @@ sh .github/scripts/check_commits.sh origin/dev HEAD
 4. **After the merge**, Claude fast-forwards `dev` to `main` (`git push origin origin/main:refs/heads/dev`).
    Each push to `main` builds the `stable` feed.
 5. **Upstream openwrt/luci PRs** come only from `main`, via the `choppyc79/luci` fork: a feature branch there,
-   then a PR into openwrt/luci. Follow OpenWrt's guidelines and best practice (openwrt/luci CONTRIBUTING, the
+   then a PR into openwrt/luci `master`. Follow OpenWrt's guidelines and best practice (openwrt/luci CONTRIBUTING, the
    OpenWrt submitting-patches rules) and its AI policy:
    - First ask Ash for current versions, with these commands to run on the router over SSH:
 
