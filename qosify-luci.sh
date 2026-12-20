@@ -4995,7 +4995,7 @@ migrate_pkg() {
 	echo "[*] Installing luci-app-qosify..."
 	if command -v apk >/dev/null 2>&1; then
 		apk update >/dev/null 2>&1
-		apk add luci-app-qosify
+		apk add "$(apk_pkg)"
 	elif command -v opkg >/dev/null 2>&1; then
 		opkg update >/dev/null 2>&1
 		opkg install luci-app-qosify
@@ -5022,6 +5022,19 @@ migrate_pkg() {
 		return 1
 	fi
 	echo "[*] Refresh your browser (Ctrl+F5)."
+}
+
+FEED_URL="https://choppyc79.github.io/luci-app-qosify"
+APK_FEEDS="/etc/apk/repositories.d/customfeeds.list"
+
+# The official feed's luci-app-qosify has a higher version, so this feed's
+# package is only picked through its @qosify tag.
+apk_pkg() {
+	if grep -q "^@qosify $FEED_URL/" "$APK_FEEDS" 2>/dev/null; then
+		echo "luci-app-qosify@qosify"
+	else
+		echo "luci-app-qosify"
+	fi
 }
 
 case "$1" in
