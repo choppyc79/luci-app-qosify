@@ -107,7 +107,7 @@ jobs:
           ls -l collected
           [ -s collected/packages.adb ] || [ -s collected/Packages ] || { echo "index is empty"; exit 1; }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.key.outputs.signed == 'true'
         with:
           name: feed-${{ matrix.format }}
