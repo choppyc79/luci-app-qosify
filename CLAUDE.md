@@ -16,7 +16,7 @@ Rules for every Claude Code session on this repo, cloud or local.
   and `qosify.css` (`CSSEOF`).
 - `.github/scripts/extract.sh` pulls those files out the way the package `Makefile` does.
 - `Makefile` builds the package from the installer (see Package feed).
-- Installer-only, never upstream: the `?v=@VERSION@` cache-bust on the CSS link, keep.d and `migrate`.
+- Installer-only, never upstream: the `?v=@VERSION@` cache-bust on the CSS link, keep.d, `migrate` and `feed`.
 
 ## Package feed
 
