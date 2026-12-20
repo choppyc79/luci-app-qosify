@@ -3,6 +3,14 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.36 — 2026-12-20
+
+- **Installer**: New `feed stable` and `feed testing` commands set the early-access feed. They add the feed key
+  if needed, keep a single feed line, so both feeds are never listed together, and install or upgrade the package
+  from that feed. A script install is moved to the package as `migrate` does.
+- **Installer**: `migrate` on apk installs `luci-app-qosify@qosify` when the early-access feed is set up, instead
+  of the official package with the higher version number.
+
 ## v3.2.35 — 2026-12-19
 
 - **Advanced**: Make active now also replaces an `option defaults` line, quoted names such as `config 'defaults'`,

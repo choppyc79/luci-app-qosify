@@ -8,7 +8,7 @@ on one page under **Network → qosify**: turn shaping on, set your bandwidth, e
 classification rules, and watch what qosify is doing. Every setting is a real qosify option —
 nothing is added on top.
 
-Current version: **3.2.35** — see [CHANGELOG.md](CHANGELOG.md).
+Current version: **3.2.36** — see [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
@@ -62,23 +62,21 @@ opkg update && opkg install luci-app-qosify
 
 ### Switching feeds
 
-To move from `testing` to `stable`, change the feed line you added above instead of adding a
-second one. The signing key is the same for both feeds. To go the other way, swap `testing` and
-`stable` in the `sed` line.
-
-On 25.12 and snapshots (apk):
+The installer can set the feed for you, on apk and opkg. It adds the key if needed, keeps a single
+feed line (so the two feeds are never listed together) and installs or upgrades the package from
+that feed. Run it on the router over SSH, with `stable` or `testing` at the end:
 
 ```
-sed -i 's#/luci-app-qosify/testing/#/luci-app-qosify/stable/#' /etc/apk/repositories.d/customfeeds.list
-apk update && apk add -u luci-app-qosify@qosify
+wget -O - https://raw.githubusercontent.com/choppyc79/luci-app-qosify/main/qosify-luci.sh | sh -s feed stable
 ```
 
-On 24.10 and older (opkg):
+Run it again with the other name to switch back. If the app was installed with the installer, it
+moves it to the package as `migrate` does.
 
-```
-sed -i 's#/luci-app-qosify/testing/#/luci-app-qosify/stable/#' /etc/opkg/customfeeds.conf
-opkg update && opkg upgrade luci-app-qosify
-```
+To switch by hand instead, change `testing` to `stable` (or the other way round) in your feed line,
+in `/etc/apk/repositories.d/customfeeds.list` on apk or `/etc/opkg/customfeeds.conf` on opkg, then
+run `apk update && apk add -u luci-app-qosify@qosify` or `opkg update && opkg upgrade luci-app-qosify`.
+**System → Software → Configure apk…** (or **Configure opkg…**) in LuCI edits the same file.
 
 apk and opkg do not install an older version, so after moving to `stable` you keep the newer
 `testing` build until `stable` reaches the same version or a later one.
@@ -92,6 +90,7 @@ apk and opkg do not install an older version, so after moving to `stable` you ke
 | `reset` | Put both config files back to qosify defaults and restart qosify |
 | `uninstall` | Remove the app, qosify and both configs, plus the `clsact` and `ifb-dns` qosify leaves behind |
 | `migrate` | Switch to the `luci-app-qosify` package, keeping both config files; restores the script install if the package is not available |
+| `feed stable` or `feed testing` | Use that early-access feed (one feed line, key added) and install or upgrade the package from it |
 
 `install`, `files`, `uninstall` and `reset` refuse to run when the app is installed as a package —
 use apk/opkg for it then.
