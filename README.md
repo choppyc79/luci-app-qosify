@@ -60,6 +60,29 @@ echo "src/gz qosify_luci https://choppyc79.github.io/luci-app-qosify/stable/ipk"
 opkg update && opkg install luci-app-qosify
 ```
 
+### Switching feeds
+
+To move from `testing` to `stable`, change the feed line you added above instead of adding a
+second one. The signing key is the same for both feeds. To go the other way, swap `testing` and
+`stable` in the `sed` line.
+
+On 25.12 and snapshots (apk):
+
+```
+sed -i 's#/luci-app-qosify/testing/#/luci-app-qosify/stable/#' /etc/apk/repositories.d/customfeeds.list
+apk update && apk add -u luci-app-qosify@qosify
+```
+
+On 24.10 and older (opkg):
+
+```
+sed -i 's#/luci-app-qosify/testing/#/luci-app-qosify/stable/#' /etc/opkg/customfeeds.conf
+opkg update && opkg upgrade luci-app-qosify
+```
+
+apk and opkg do not install an older version, so after moving to `stable` you keep the newer
+`testing` build until `stable` reaches the same version or a later one.
+
 ### Installer commands
 
 | Command | What it does |
