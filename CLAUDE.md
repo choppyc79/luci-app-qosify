@@ -72,6 +72,9 @@ sh .github/scripts/check_commits.sh origin/dev HEAD
 - ESLint uses the openwrt/luci config and also lints the Markdown files named in `package.json`.
 - The version check needs `VERSION=`, `Current version: **x.y.z**` in `README.md` and a
   `## vx.y.z — YYYY-MM-DD` heading in `CHANGELOG.md` to match.
+- Test every code change in the maintainer's OpenWrt test VM before pushing to `dev`. It installs the
+  installer on a clean OpenWrt 25.12 x86_64 image and checks the service, CAKE, rpcd, the ACL and the page.
+  Docs-only changes need no VM run.
 - Say which checks could not be run (for example no BusyBox), and that nothing was tested on a router unless
   it was.
 
@@ -99,8 +102,8 @@ sh .github/scripts/check_commits.sh origin/dev HEAD
 openwrt/luci's upstream `master` branch, where `applications/luci-app-qosify` lives; it is reached only through
 step 5.
 
-1. **Work on dev.** All work is committed straight to `dev`. A branch, when one is really needed, is cut from
-   `dev`. Each push to `dev` builds the `testing` package feed.
+1. **Work on dev.** Test each code change in the VM first (see Checks), then commit straight to `dev`. A
+   branch, when one is really needed, is cut from `dev`. Each push to `dev` builds the `testing` package feed.
 2. **The maintainer tests dev** on a router, from the testing feed or the installer. Work moves on only once
    it is confirmed good.
 3. **dev → main PR, only when the maintainer asks.** Changes reach `main` only this way. Claude opens it from `dev` (or a
