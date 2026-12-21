@@ -29,6 +29,7 @@ shellcheck -s dash -S warning qosify-luci.sh .github/scripts/*.sh
 busybox ash -n qosify-luci.sh
 sh .github/scripts/extract.sh build/extracted
 npm ci && npm run lint
+sh .github/scripts/check_commits.sh origin/dev HEAD
 ```
 
 ## Version and changelog
@@ -39,6 +40,8 @@ Any change to `qosify-luci.sh` bumps `VERSION=` in it. In the same PR:
 - add a `## vx.y.z — YYYY-MM-DD` section to `CHANGELOG.md`.
 
 The **Version consistency** check fails if these do not match.
+
+Changes to the docs alone need no version bump: use a `docs: lowercase title` subject.
 
 ## Commits
 

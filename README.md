@@ -122,10 +122,12 @@ also send a reload and wait for it, so the page shows the new state straight awa
 ### Overview
 
 - **Service** — status (green shaping, amber running but idle, red stopped), uptime, autostart,
-  how many interfaces are shaping, and one row per interface or device with its ingress and egress.
+  how many interfaces are shaping, the active rule set, and one row per interface or device with
+  its ingress and egress.
 - **Service bar** — Autostart, Start, Restart, Reload, Reload Rules and Stop. **Reload** re-sends
   the whole config; **Reload Rules** only re-reads the rule files, which is all a rules edit needs.
-- **Files** — the UCI config and all rule files, with their status, size and last change.
+- **Files** — the UCI config and all rule files, with whether each is active, its entries, size and
+  last change.
 - **Quick settings** — edits one interface or device section directly, in four tabs:
   - **Basic**: QoS Enabled, interface or device name, upload/download bandwidth, queueing mode
     (`diffserv4` by default)
@@ -157,17 +159,22 @@ values qosify accepts and the defaults it uses when a key is missing.
 
 ### Rules
 
+qosify loads only the active rule set: the files the UCI `list defaults` names. The app keeps one
+file active at a time and switches between them with **Make active** (Advanced) or the box below.
+
 The file selector lists the existing `/etc/qosify/*.conf` files and opens `00-defaults.conf` first
 when present. Switching files and refreshing the page status preserve each file's draft during
-the current page session. **Save & Apply** checks the selected file for changes on disk. Files
-outside the saved UCI `list defaults` can be edited and show a warning.
+the current page session. **Save & Apply** checks the selected file for changes on disk. A file
+that is not the active rule set can be edited and shows a warning; tick **Make this the active
+rule set on Save & Apply** to switch qosify to it when you save.
 
 **Quick Add** builds one rule at a time for any match qosify supports: TCP/UDP ports and
-ranges, IPv4/IPv6 addresses, `dns:` patterns and regex, and `dns_c:` CNAME matches, with an "only
-if unset" option for the `+` prefix. Rules are checked the way qosify reads them: ports 1–65534
-(1–65535 from `b3ee50e`),
-single addresses (no CIDR), and targets that are defined classes or valid DSCP values. A line qosify
-would skip is reported rather than silently saved.
+ranges, IPv4/IPv6 addresses, `dns:` patterns and regex, `dns_c:` CNAME matches and `dns_q:`
+queried-name matches (accepted by qosify, though its README leaves it out), with an "only if unset"
+option for the `+` prefix. **Mapping file syntax** below it explains each match. Rules are checked
+the way qosify reads them: ports 1–65534 (1–65535 from `b3ee50e`), single addresses (no CIDR), and
+targets that are defined classes or valid DSCP values. A line qosify would skip is reported rather
+than silently saved.
 
 If a rule names a class that is not defined in `/etc/config/qosify` (`config class`) and is not a
 valid DSCP value, a warning lists the class names after the file is saved or uploaded. The file is
@@ -216,21 +223,31 @@ qosify is stopped the tab is cleared rather than showing stale numbers.
 
 ### Advanced
 
-- **Backup** — download a saved file individually or download all configs as a ZIP. The ZIP
-  contains `etc/config/qosify` and every regular `etc/qosify/*.conf` file, including those
-  outside `list defaults`. Downloads are available in read-only sessions and use the saved bytes.
-  File access requires regular files with a single hard link in the standard root-owned
-  directories. A filename containing a backslash produces a ZIP error because some
-  extractors interpret it as a directory separator.
-- **Restore** — upload a replacement file (64 KB max, checked before it is applied).
-- **Restore from .zip** — restore a backup ZIP in one go. The config and the `00-defaults.conf` and
+- **Config and rules files** — one table with `/etc/config/qosify` and every `/etc/qosify/*.conf`
+  file, its status, entries, size and last change, and fixed buttons on each row, greyed out where
+  they do not apply:
+  - **Make active** makes that rules file the only active rule set (rules files only).
+  - **Download** saves the file as it is on the router. It works in read-only sessions too.
+  - **Upload** picks a replacement file for that row (× removes it). **Upload & Apply** under the
+    table checks every picked file (64 KB max each), writes the config before the rules and reloads
+    qosify once. Uploading `00-defaults.conf` on its own also makes it the only active file.
+  - **Delete** removes an extra rules file. `00-defaults.conf` is the base set and cannot be deleted.
+- **Upload new rules file…** — adds a file in a free slot, `01` to `05`, saved as `NN-name.conf` so
+  it sorts after `00-defaults.conf`. It is not active until you use **Make active**.
+- **Download all configs (.zip)** — `etc/config/qosify` and every regular `etc/qosify/*.conf` file,
+  active or not, as the saved bytes. File access requires regular files with a single hard link in
+  the standard root-owned directories. A filename containing a backslash produces a ZIP error
+  because some extractors interpret it as a directory separator.
+- **Restore from .zip…** — restore a backup ZIP in one go. The config and the `00-defaults.conf` and
   `01-` to `05-` rules files in it replace the files of the same name and qosify reloads once; other
   rules files on the router are kept, and anything else in the ZIP is left out with a warning. Each
   file is checked as an upload is, and nothing is written unless all pass. ZIPs made again by a
   desktop tool (deflated, or under a top folder) work too. Encrypted and ZIP64 files are refused.
-- **Maintenance** — **Check Devices** picks up a device that appeared after qosify started, without
-  a restart.
-- **Defaults** — reset both files to qosify defaults, after a confirmation.
+- **Maintenance** — **Check Devices** picks up a device that appeared after qosify started, or stops
+  one that has gone, without a restart. The result shows in the Service table on Overview.
+- **Defaults** — **Reset** puts both files back to qosify's defaults and makes `00-defaults.conf`
+  the only active rules file, after a confirmation. Other rules files stay on disk and shaping is
+  left disabled.
 
 ## Status → Overview
 
@@ -244,7 +261,7 @@ footstrap. It refreshes with the page at three ubus calls and no forks, and hide
 ## Good to know
 
 **Read-only users** get a read-only page: editors, Quick Add and service buttons are disabled.
-Backup and Counters still work, apart from Traffic by CAKE Tin. **Reset counters** is disabled
+Downloads and Counters still work, apart from Traffic by CAKE Tin. **Reset counters** is disabled
 for them, but rpcd cannot limit `get_stats` by argument, so a read-only session can still zero
 qosify's counters with a direct ubus call.
 

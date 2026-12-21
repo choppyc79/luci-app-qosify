@@ -24,5 +24,5 @@ MUST:
 ## Checklist
 - [ ] This PR targets `dev`
 - [ ] shellcheck -s dash is clean and `npm run lint` passes
-- [ ] VERSION, README.md and CHANGELOG.md updated
+- [ ] VERSION, README.md and CHANGELOG.md updated (not needed for docs-only changes)
 - [ ] I have used AI or LLM in this pull request, and the description says what it was used for
