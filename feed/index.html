@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>luci-app-qosify package feed</title>
+<style>
+	:root { color-scheme: light dark; }
+	body { font-family: system-ui, sans-serif; line-height: 1.5; max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
+	pre { overflow-x: auto; padding: 0.75rem; border: 1px solid; border-radius: 4px; }
+	code, pre { font-size: 0.9rem; }
+</style>
+</head>
+<body>
+<h1>luci-app-qosify package feed</h1>
+
+<p>Signed early-access builds of <a href="https://github.com/choppyc79/luci-app-qosify">luci-app-qosify</a>,
+the LuCI web UI for qosify. The package is <code>noarch</code>, so one feed serves every router.
+Run the commands on the router over SSH.</p>
+
+<ul>
+	<li><code>stable</code> is built from <code>main</code>.</li>
+	<li><code>testing</code> is built from <code>dev</code>. Replace <code>stable</code> with
+		<code>testing</code> in the commands below to use it.</li>
+</ul>
+
+<h2>OpenWrt 25.12 and snapshots (apk)</h2>
+
+<p>The official feed carries a <code>luci-app-qosify</code> with a higher version number, so this
+feed is added with the <code>@qosify</code> tag and the package is installed from that tag.</p>
+
+<pre>wget -O /etc/apk/keys/qosify-feed-apk.pem https://choppyc79.github.io/luci-app-qosify/keys/qosify-feed-apk.pem
+echo "@qosify https://choppyc79.github.io/luci-app-qosify/stable/apk/packages.adb" &gt;&gt; /etc/apk/repositories.d/customfeeds.list
+apk update &amp;&amp; apk add luci-app-qosify@qosify</pre>
+
+<h2>OpenWrt 24.10 and older (opkg)</h2>
+
+<pre>wget -O /tmp/qosify-feed.pub https://choppyc79.github.io/luci-app-qosify/keys/qosify-feed-usign.pub
+opkg-key add /tmp/qosify-feed.pub
+echo "src/gz qosify_luci https://choppyc79.github.io/luci-app-qosify/stable/ipk" &gt;&gt; /etc/opkg/customfeeds.conf
+opkg update &amp;&amp; opkg install luci-app-qosify</pre>
+
+<h2>Let the installer set it up</h2>
+
+<p>The installer adds the key, keeps a single feed line and installs or upgrades the package. Run
+it again with the other name to switch feeds.</p>
+
+<pre>wget -O - https://raw.githubusercontent.com/choppyc79/luci-app-qosify/main/qosify-luci.sh | sh -s feed stable</pre>
+
+<h2>Files</h2>
+
+<ul>
+	<li>Keys: <a href="keys/qosify-feed-apk.pem">qosify-feed-apk.pem</a> (apk),
+		<a href="keys/qosify-feed-usign.pub">qosify-feed-usign.pub</a> (opkg)</li>
+	<li>stable: <a href="stable/apk/packages.adb">apk index</a>, <a href="stable/ipk/Packages">ipk index</a></li>
+	<li>testing: <a href="testing/apk/packages.adb">apk index</a>, <a href="testing/ipk/Packages">ipk index</a></li>
+</ul>
+
+<p>More in the <a href="https://github.com/choppyc79/luci-app-qosify#readme">README</a>.</p>
+</body>
+</html>

@@ -13,6 +13,7 @@ on:
       - Makefile
       - .github/workflows/feed.yml
       - .github/scripts/sdk-build.sh
+      - feed/**
   workflow_dispatch:
 
 permissions:
@@ -144,8 +145,10 @@ jobs:
           set -eu
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          old=
           if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
             git fetch --depth 1 origin gh-pages
+            old=$(git rev-parse FETCH_HEAD)
             git worktree add site FETCH_HEAD
           else
             git worktree add --orphan -b gh-pages site
@@ -156,9 +159,21 @@ jobs:
           cp ../artifacts/feed-apk/* "$CHANNEL/apk/"
           cp ../artifacts/feed-ipk/* "$CHANNEL/ipk/"
           cp ../feed/keys/* keys/
+          cp ../feed/index.html .
           touch .nojekyll
           git add -A
-          if git diff --cached --quiet; then echo "nothing to publish"; exit 0; fi
+          if [ -n "$old" ] && git diff --cached --quiet "$old"; then
+            echo "nothing to publish"
+            exit 0
+          fi
+          # gh-pages only serves the current feeds, so publish them as a single
+          # commit that replaces the branch. Old packages then do not pile up in
+          # its history. The lease stops this from overwriting a newer publish.
+          git checkout -q --orphan publish
           git commit -q -m "feed: publish $CHANNEL from ${GITHUB_SHA}" \
             -m "Built by the Package feed workflow."
-          git push origin HEAD:refs/heads/gh-pages
+          if [ -n "$old" ]; then
+            git push --force-with-lease="refs/heads/gh-pages:$old" origin HEAD:refs/heads/gh-pages
+          else
+            git push origin HEAD:refs/heads/gh-pages
+          fi
