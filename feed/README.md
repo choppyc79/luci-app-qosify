@@ -2,7 +2,8 @@
 
 The `Package feed` workflow builds `luci-app-qosify` and publishes signed apk and opkg feeds to
 the `gh-pages` branch. Public keys go in this folder. Private keys go in repository secrets
-and never in git.
+and never in git. `index.html` is the feed page, published at the root of `gh-pages`.
+Each publish replaces `gh-pages` with a single commit, so old packages do not build up there.
 
 ## One-time setup
 
