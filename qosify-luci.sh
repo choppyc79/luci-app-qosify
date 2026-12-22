@@ -1128,7 +1128,8 @@ function setDefaultsList(text,pattern){
 	}
 	return out.join('\n');
 }
-// Names of the files qosify loads, from the daemon's own list; null when unknown.
+// Names of the files the saved config makes qosify load, from configuredRules() in the
+// rpcd plugin; null when unknown.
 function activeRuleNames(index){
 	if(!index||!index.files)return null;
 	var a=index.files.filter(function(f){return f.loaded;}).map(function(f){return f.name;});
@@ -1937,7 +1938,7 @@ return view.extend({
 	// which procd runs on its own, asynchronously, after the instance starts; on
 	// 24.10 service_started() does it. reload pushes it once the ubus object is
 	// up, so the config is in place before the shaping check reads the status;
-	// the same config again changes nothing.
+	// the same config again sets up the same shaping, though the class counters restart.
 	pushConfig:function(){
 		var n=10;
 		function tick(){
