@@ -2541,7 +2541,7 @@ return view.extend({
 		var box={'class':'qos-frame'};
 		return E('div',{'id':'qos-ad'},[
 			sect(_('Config and rules files'),[
-				sdesc(_('Make a rules file active, download, upload over or delete it. qosify loads the active rules file only; %s is the base set and cannot be deleted.').format(DEFAULT_RULES)),
+				sdesc(_('qosify loads only the active rules file. %s cannot be deleted.').format(DEFAULT_RULES)),
 				E('div',{'id':'qos-ad-files'},[self.fileTable(ctx.files)]),
 				E('div',{'class':'cbi-page-actions'},[
 					self.newRuleButton(),' ',
@@ -2556,13 +2556,13 @@ return view.extend({
 			],{'class':'qos-frame','id':'qos-ad-bk'}),
 			E('div',{'class':'qos-two'},[sect(_('Maintenance'),[
 				E('div',{'class':'qos-inline'},[
-					E('span',{'class':'qos-inline-txt'},_('Looks up every shaped device again: one that now exists is started and one that has gone is stopped. The result shows in the interface boxes on the Overview tab.')),
+					E('span',{'class':'qos-inline-txt'},_('Starts shaping on new devices and stops it on missing ones.')),
 					E('button',{'class':'cbi-button cbi-button-action','id':'qos-btn-chkdev','click':function(){return self.checkDevices();}},_('Check Devices'))
 				])
 			],box),
 			sect(_('Defaults'),[
 				E('div',{'class':'qos-inline'},[
-					E('span',{'class':'qos-inline-txt'},_('Replaces %s and %s with the qosify package templates and makes %s the only active rules file. Other rules files stay on disk. Shaping is left disabled.').format(UCI_PATH,RULES_PATH,DEFAULT_RULES)),
+					E('span',{'class':'qos-inline-txt'},_('Overwrites the config and %s. Shaping is left disabled.').format(DEFAULT_RULES)),
 					E('button',{'class':'cbi-button cbi-button-negative','click':function(){return self.resetDefaults();}},_('Reset'))
 				])
 			],box)])
@@ -5592,7 +5592,24 @@ JSEOF
 
 #qos-ad-bk .qos-facts {
 	display: inline-flex;
+	align-items: center;
+	vertical-align: middle;
 	gap: .4em;
+}
+
+/* Room around the buttons, which fill these rows. */
+#qos-ad .table .tr:not(.cbi-section-table-titles) .td {
+	padding-top: .6em;
+	padding-bottom: .6em;
+}
+
+#qos-ad .cbi-section-descr,
+#qos-ad .qos-frame > .cbi-page-actions {
+	padding: .7em .75em;
+}
+
+#qos-ad .qos-inline {
+	padding: 1em .75em;
 }
 
 #qos-ad-bk .qos-fgap {
@@ -6085,7 +6102,8 @@ JSEOF
 		display: block;
 	}
 
-	#qos-cfg-sect .table .td:nth-child(n+2) {
+	#qos-cfg-sect .table .td:nth-child(n+2),
+	#qos-ad .table .td:nth-child(n+2) {
 		text-align: left;
 	}
 
@@ -6128,7 +6146,8 @@ JSEOF
 
 /* Footstrap stacks this table by the width of the page, not of the screen. */
 @container fs-content (max-width: 62rem) {
-	#qos-cfg-sect .table .td:nth-child(n+2) {
+	#qos-cfg-sect .table .td:nth-child(n+2),
+	#qos-ad .table .td:nth-child(n+2) {
 		text-align: left;
 	}
 }
