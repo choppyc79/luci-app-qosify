@@ -2262,13 +2262,14 @@ return view.extend({
 
 	// qosify.init runs add_class() over both `class` and `alias`, so alias names
 	// are equally valid rule targets and dscp_* values. ingress/egress fall back
-	// to `value`, mirroring "${ingress:-$value}" in add_class().
+	// to `value`, mirroring "${ingress:-$value}" in add_class(). A direction left
+	// unset is sent as an empty string, which qosify reads as 0, so it marks CS0.
 	getClasses:function(){
 		var arr=[];
 		['class','alias'].forEach(function(t){
 			uci.sections('qosify',t,function(s){
 				arr.push({name:s['.name'],alias:t==='alias',
-					ingress:s.ingress||s.value||'',egress:s.egress||s.value||'',
+					ingress:s.ingress||s.value||'CS0',egress:s.egress||s.value||'CS0',
 					dscp_prio:s.dscp_prio||'',dscp_bulk:s.dscp_bulk||'',
 					prio_max_avg_pkt_len:s.prio_max_avg_pkt_len||'',
 					bulk_trigger_pps:s.bulk_trigger_pps||'',
