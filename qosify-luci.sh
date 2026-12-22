@@ -1153,9 +1153,15 @@ function readUpload(f){
 		if(f.size<1)return rej(_('Empty file'));
 		if(f.size>MAX_FILE)return rej(_('File too large (max 47KB)'));
 		var r=new FileReader();
-		r.onload=function(){res(String(r.result).replace(/\r\n/g,'\n'));};
+		r.onload=function(){
+			// UTF-16 is known by its byte order mark; anything else has to be valid UTF-8.
+			var b=new Uint8Array(r.result),t,enc=b[0]===255&&b[1]===254?'utf-16le':b[0]===254&&b[1]===255?'utf-16be':'utf-8';
+			try{t=new TextDecoder(enc,{fatal:true}).decode(b);}
+			catch(e){return rej(_('File is not UTF-8 text'));}
+			res(t.replace(/\r\n/g,'\n'));
+		};
 		r.onerror=function(){rej(_('Read error'));};
-		r.readAsText(f);
+		r.readAsArrayBuffer(f);
 	});
 }
 function validateUci(d){
