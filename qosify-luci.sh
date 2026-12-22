@@ -3161,13 +3161,18 @@ return view.extend({
 		function card(id,title,cls,hover){
 			var b=E('div',{'class':'qos-lv-bd','id':'qos-lv-'+id+'-b'});
 			if(hover){
-				b.addEventListener('pointermove',function(ev){lv.hov={id:id,x:ev.clientX};self.liveHover();});
-				b.addEventListener('pointerleave',function(){lv.hov=null;self.liveHover();});
+				['pointerdown','pointermove'].forEach(function(n){
+					b.addEventListener(n,function(ev){lv.hov={id:id,x:ev.clientX};self.liveHover();});
+				});
+				// A finger always leaves, so a tap keeps the readout until the next tap elsewhere.
+				b.addEventListener('pointerleave',function(ev){if(ev.pointerType!=='touch'){lv.hov=null;self.liveHover();}});
 			}
 			return E('div',{'class':'cbi-section qos-frame'+(cls?' '+cls:''),'id':'qos-lv-'+id},[
 				E('h3',{},[title,' ',E('small',{'id':'qos-lv-'+id+'-u'}),E('span',{'class':'qos-lv-chips','id':'qos-lv-'+id+'-l'})]),b]);
 		}
-		return E('div',{'id':'qos-lv'},[
+		return E('div',{'id':'qos-lv','pointerdown':function(ev){
+			if(lv.hov&&!ev.target.closest('#qos-lv-'+lv.hov.id+'-b')){lv.hov=null;self.liveHover();}
+		}},[
 			E('div',{'class':'qos-lv-top'},[
 				E('span',{'class':'qos-lv-state','id':'qos-lv-state'}),
 				seg('qos-lv-dir',[['ingress',_('Download')],['egress',_('Upload')]],function(v){lv.dir=v;}),
@@ -3411,7 +3416,8 @@ return view.extend({
 		plot.appendChild(E('div',{'class':'qos-lv-tip'}));
 		b.qosMap={vis:vis,ser:ser,vals:vals,xs:xs,W:W,Y:Y,t1:t1,fmt:function(v){return fmt(v/u[0]);}};
 		$('qos-lv-'+id+'-u').textContent=u[1];
-		dom.content($('qos-lv-'+id+'-l'),ser.map(function(s,j){return E('span',{},[liveSw(s),s.name,E('b',{},fmt(vals[j][vis.length-1]/u[0]))]);}));
+		// The class names are long and the box is small, so there only the readout names the lines.
+		if(id!=='pk')dom.content($('qos-lv-'+id+'-l'),ser.map(function(s,j){return E('span',{},[liveSw(s),s.name,E('b',{},fmt(vals[j][vis.length-1]/u[0]))]);}));
 		var ax=[];
 		for(i=div;i>=0;i--)ax.push(E('span',{'style':'left:'+((div-i)/div*100)+'%'},!i?_('now'):lv.win===60?_('-%ds').format(60*i/div):_('-%dm').format(lv.win/60*i/div)));
 		dom.content(b,[plot,E('div',{'class':'qos-lv-ax'},ax)]);
@@ -3435,11 +3441,12 @@ return view.extend({
 			cur.style.display=tip.style.display='block';
 			cur.style.left=k+'%';
 			dom.content(cur,m.ser.map(function(s,j){return E('i',{'style':'top:'+m.Y(m.vals[j][best])+'%;border-color:'+s.color});}));
-			tip.style.left=k<50?'calc('+k+'% + .8em)':'auto';
-			tip.style.right=k<50?'auto':'calc('+(100-k)+'% + .8em)';
 			dom.content(tip,[E('div',{'class':'qos-lv-ago'},!ago?_('now'):ago<60?_('%ds ago').format(ago):_('%dm %ds ago').format(Math.floor(ago/60),ago%60))].concat(m.ser.map(function(s,j){
 				return E('div',{},[liveSw(s),E('span',{},[s.name]),E('b',{},m.fmt(m.vals[j][best]))]);
 			})));
+			// Beside the line, but never past the right edge of a small box.
+			x=r.width*k/100;
+			tip.style.left=Math.round(k<50?Math.min(x+10,r.width-tip.offsetWidth):x-10-tip.offsetWidth)+'px';
 		});
 	},
 
@@ -5217,10 +5224,6 @@ JSEOF
 	margin-left: .5em;
 	text-align: right;
 	font-variant-numeric: tabular-nums;
-}
-
-#qos-lv-pk .qos-lv-chips b {
-	min-width: 3.4em;
 }
 
 #qos-lv .qos-lv-bd {

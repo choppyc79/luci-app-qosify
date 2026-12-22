@@ -276,8 +276,8 @@ direction, next to a window of 1, 5 or 10 minutes and **Pause**.
   current rate beside its name.
 - **Traffic by tin** — each tin's part of the traffic in the window.
 - **Queue delay and drops** — CAKE's average delay per tin now, and the drops in the window.
-- **Packets per class** — the six busiest classes. Classes in one tin share its colour, so the
-  second is dashed.
+- **Packets per class** — the six busiest classes. Hover over the graph, or tap it, for the class
+  names and their rates. Classes in one tin share its colour, so the second is dashed.
 - **DNS cache** — the hit rate since the counters began and its course over the window (snapshots
   only).
 - **Share by tin and class** — each class's packets in the window and its part of the total, under
