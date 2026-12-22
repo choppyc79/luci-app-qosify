@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.40 — 2026-12-22
+
+- **Advanced**: The files table no longer draws its own border inside the section box, so there is one frame
+  instead of two. The button bars and the file row buttons wrap on a phone instead of running off the card.
+
 ## v3.2.39 — 2026-12-22
 
 - **Overview**: Only Save & Apply is a solid button now; Restart is neutral. The autostart button is named
