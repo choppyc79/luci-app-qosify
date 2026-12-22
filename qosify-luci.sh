@@ -4171,6 +4171,7 @@ JSEOF
 /* Advanced: every section is a box with a table and its buttons on the right. */
 #qos-ad .cbi-page-actions {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: .4em;
 	margin: var(--qos-gap) 0 0;
@@ -4922,6 +4923,10 @@ JSEOF
 
 /* Phones: label, then control, then hint, one under the other. */
 @media (max-width: 600px) {
+	#qos-ad-bk .qos-facts {
+		flex-wrap: wrap;
+	}
+
 	#qos-qs-sect .cbi-value {
 		display: block;
 	}
