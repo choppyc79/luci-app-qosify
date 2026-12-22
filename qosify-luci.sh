@@ -1656,6 +1656,8 @@ function svgE(tag,attr){
 }
 // Classes in one tin share its colour, so from the second on their lines are dashed.
 var LV_DASH=['7 4','2 3'];
+// The tin names tc prints; the other modes number them.
+var LV_TINS={diffserv4:['Bulk','Best Effort','Video','Voice'],diffserv3:['Bulk','Best Effort','Voice']};
 function liveSw(s){
 	return s.dash==null?E('span',{'class':'qos-sw','style':'background:'+s.color}):
 		E('span',{'class':'qos-sw qos-sw-ln','style':'border-color:'+s.color+';border-top-style:'+(!s.dash?'solid':s.dash%2?'dashed':'dotted')});
@@ -3267,12 +3269,12 @@ return view.extend({
 	// The graphs are built again on every sample; they are small SVG and the tab
 	// is only open while someone looks at it. The switch picks the direction for
 	// everything but the two current rates, the DNS cache and the classes. The last
-	// read alone gives the delays and the running totals; the rest waits for a
-	// sample in the window.
+	// read alone gives the delays and the running totals; the rest waits, in a box of
+	// its normal size, for a sample in the window.
 	liveDraw:function(){
 		var lv=this._lv,self=this,smp=lv.samples,read=lv.prev,last=smp[smp.length-1],t1=read?read.t:Date.now(),
 			vis=smp.filter(function(x){return x.t>=t1-lv.win*1000;}),run=lv.running,st=$('qos-lv-state'),wait=_('Collecting data...'),
-			span=lv.win<120?_('last min'):_('last %d min').format(lv.win/60),dir,rows,sums,pk={};
+			span=lv.win<120?_('last min'):_('last %d min').format(lv.win/60),dir,rows,sums,pk={},all={},m=this.cakeModes();
 		if(!st)return;
 		dir=lv.dir||(read&&!read.dir.ingress&&read.dir.egress?'egress':'ingress');
 		rows=(read&&read.dir[dir])||[];
@@ -3302,18 +3304,33 @@ return view.extend({
 		show('qos-lv-row',run!==false);
 		show('qos-lv-ca',run&&lv.stats&&lv.stats.dns_cache);
 		show('qos-lv-sh',run!==false);
+		// The tins and rows the config makes likely, for the size of an empty box.
+		m=m.length===1&&TIN_COLORS[m[0]]?m[0]:'diffserv4';
+		this.getClasses().forEach(function(c){all[c.name]={packets:0};});
+		all=this.classTotals({classes:all},m).map(function(r){return r.tin;});
+		all=all.length+all.filter(function(t,i){return t>=0&&all.indexOf(t)===i;}).length;
+		$('qos-lv').style.setProperty('--qos-tins',rows.length||TIN_COLORS[m].length);
+		$('qos-lv').style.setProperty('--qos-rows',Math.min(16,all));
 		// The boxes shown share the row, and on a narrower page the graph has its own.
 		$('qos-lv-row').className='qos-lv-row qos-lv-row'+((self.readonly?1:3)+($('qos-lv-ca').style.display?0:1));
 		function none(id,t){
 			var b=$('qos-lv-'+id+'-b');
 			b.qosMap=null;
 			b.classList.remove('qos-lv-list');
+			b.classList.add('qos-lv-wait');
 			dom.content(b,emP(t));
 			dom.content($('qos-lv-'+id+'-l'),'');
 			$('qos-lv-'+id+'-u').textContent='';
 		}
+		['tp','tr','dl','sh','pk'].forEach(function(i){$('qos-lv-'+i+'-b').classList.remove('qos-lv-wait');});
 		this.liveKpis(vis,last,dir,rows,total);
-		if(!run||!read){['tp','tr','dl','sh','pk'].forEach(function(i){none(i,wait);});return;}
+		// The key is there while the graph waits, so the title keeps its height.
+		function key(a){dom.content($('qos-lv-tp-l'),a.map(function(r){return E('span',{},[liveSw(r),r.name,E('b',{},'-')]);}));}
+		if(!run||!read){
+			['tp','tr','dl','sh','pk'].forEach(function(i){none(i,wait);});
+			key(TIN_COLORS[m].map(function(c,i){return {name:(LV_TINS[m]||[])[i]||'Tin '+i,color:c};}).reverse());
+			return;
+		}
 
 		if(!rows.length)['tp','tr','dl'].forEach(function(i){none(i,_('No CAKE tin statistics.'));});
 		else{
@@ -3331,8 +3348,7 @@ return view.extend({
 			}else{
 				none('tp',wait);
 				none('tr',wait);
-				// The key is there already, so the title keeps its height.
-				dom.content($('qos-lv-tp-l'),rows.map(function(r){return E('span',{},[liveSw(r),r.name,E('b',{},'-')]);}));
+				key(rows);
 			}
 		}
 		this.liveCache(vis,t1,span);
@@ -5193,14 +5209,17 @@ JSEOF
 	grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-/* The graph is as tall as the boxes beside it. */
+/* A graph or a message is as tall as the boxes beside it. */
+#qos-lv-tr,
+#qos-lv-dl,
 #qos-lv-pk,
 #qos-lv-pk-b {
 	display: flex;
 	flex-direction: column;
 }
 
-#qos-lv-pk-b {
+#qos-lv-pk-b,
+#qos-lv-row .qos-lv-wait {
 	flex: 1;
 }
 
@@ -5246,6 +5265,35 @@ JSEOF
 
 #qos-lv .qos-lv-bd > p {
 	margin: 0;
+}
+
+/* A box without data yet is as large as with it, and its message is in the middle. */
+#qos-lv .qos-lv-wait {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	text-align: center;
+}
+
+#qos-lv #qos-lv-tp-b.qos-lv-wait {
+	min-height: 18.7em;
+}
+
+#qos-lv #qos-lv-tr-b.qos-lv-wait {
+	min-height: max(11.5em, var(--qos-tins) * 2em + 1.5em);
+}
+
+#qos-lv #qos-lv-dl-b.qos-lv-wait {
+	min-height: calc(var(--qos-tins) * 1.9em + 3.4em);
+}
+
+#qos-lv #qos-lv-pk-b.qos-lv-wait {
+	min-height: 12.7em;
+}
+
+#qos-lv #qos-lv-sh-b.qos-lv-wait {
+	min-height: calc(var(--qos-rows) * 2em + 2em);
 }
 
 /* The figures left and right of the lines are text over the page, not in the
