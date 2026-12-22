@@ -3,6 +3,14 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.46 — 2026-12-22
+
+- **Live**: A new tab after Counters draws, while it is open, the upload and download rate per CAKE tin, the
+  packets per second per class and the drops per tin, with a 1, 5 or 15 minute window, Pause and a readout under
+  the pointer. Nothing is stored; the graphs start empty each time the tab opens.
+- **Overview**: Service, Rules, the interface, Counters and the quick settings are each in a framed box, like the
+  Files table, with Save & Apply as the box's footer.
+
 ## v3.2.45 — 2026-12-22
 
 - **Security**: The config check knows uci's short keywords (`o`, `l`, `c`), refuses a name shared by two section

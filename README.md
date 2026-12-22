@@ -8,7 +8,7 @@ on one page under **Network → qosify**: turn shaping on, set your bandwidth, e
 classification rules, and watch what qosify is doing. Every setting is a real qosify option —
 nothing is added on top.
 
-Current version: **3.2.45** — see [CHANGELOG.md](CHANGELOG.md).
+Current version: **3.2.46** — see [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
