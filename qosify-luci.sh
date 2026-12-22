@@ -2958,9 +2958,9 @@ return view.extend({
 
 	tabStatus:function(ctx){
 		var section=E('div',{'id':'qos-st'});
-		var fs1=sect([_('CAKE statistics'),E('code',{},'qosify-status')],[],{'class':'qos-frame'});
+		var fs1=sect('qosify-status',[],{'class':'qos-frame'});
 		var body=E('div',{'id':'qos-st-body'},[
-			E('pre',{'id':'qos-st-pre','style':'display:none'}),
+			E('pre',{'id':'qos-st-pre','style':'display:none'},E('code')),
 			E('div',{'id':'qos-st-msg'})
 		]);
 		this.fillStatus(body,ctx);
@@ -3866,9 +3866,9 @@ return view.extend({
 		return out;
 	},
 
-	// Runs on every poll tick and twice per open, so only the summary table is
-	// rebuilt: replacing the <pre> would throw away the scroll position while it
-	// is being read. ctx.qstatus null means the fork has not returned yet, '' means
+	// Runs on every poll tick, so only changed text is written. The widest row of
+	// the tin table sets --qos-col: the CSS sizes the font by it, so the columns fit,
+	// and only the long qdisc lines wrap. ctx.qstatus null means the fork has not returned yet, '' means
 	// it returned nothing -- the two used to look the same on screen.
 	fillStatus:function(body,ctx){
 		var pre=body.querySelector('#qos-st-pre'),msg=body.querySelector('#qos-st-msg');
@@ -3883,7 +3883,10 @@ return view.extend({
 		}
 		pre.style.display=ctx.qstatus?'':'none';
 		if(ctx.qstatus){
-			if(pre.textContent!==ctx.qstatus)pre.textContent=ctx.qstatus;
+			if(pre.textContent!==ctx.qstatus){
+				pre.firstChild.textContent=ctx.qstatus;
+				pre.style.setProperty('--qos-col',ctx.qstatus.split('\n').reduce(function(n,l){return /^ {2}/.test(l)?Math.max(n,l.length):n;},40));
+			}
 			dom.content(msg,'');
 		}
 		else if(this.readonly)note(_('The detailed tc output needs write access to this page.'));
@@ -5616,21 +5619,29 @@ JSEOF
 	text-align: center;
 }
 
-/* The tc output takes the rest of the window: the viewport less the LuCI
-   header and the tab bar, caught by min-height on a short screen. The editors
-   are fitted to the window by fitEditor(); the calc() height only holds until
-   the first fit. Width is on the id so the theme's textarea width cannot win. The
-   text fills its box, which is the only frame. */
+#qos-st-body {
+	container-type: inline-size;
+}
+
+/* As tall as the output. A tin table too wide even in small type scrolls sideways. */
+#qos-st-pre > code {
+	display: block;
+	min-width: calc(var(--qos-col, 80) * 1ch);
+	padding: 0;
+	border: 0;
+	font: inherit;
+	color: inherit;
+	background: none;
+	white-space: pre-wrap;
+}
+
 #qos-st-pre {
 	margin: 0;
 	padding: .75em;
-	overflow: auto;
-	white-space: pre;
-	height: calc(100vh - 310px);
-	min-height: 320px;
-	resize: vertical;
+	overflow-x: auto;
 	font-family: var(--font-mono, monospace);
 	font-size: 13px;
+	font-size: clamp(8.5px, calc((100cqi - 2em) / (var(--qos-col, 80) * .62)), 13px);
 	line-height: 1.5;
 	color: inherit;
 	background: none;
@@ -5638,6 +5649,9 @@ JSEOF
 	border-radius: 0;
 }
 
+/* The editors are fitted to the window by fitEditor(); the calc() height only holds until
+   the first fit. Width is on the id so the theme's textarea width cannot win. The
+   text fills its box, which is the only frame. */
 #qos-app #qos-config-ta,
 #qos-app #qos-rules-ta {
 	width: 100%;

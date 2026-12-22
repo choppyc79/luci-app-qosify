@@ -225,8 +225,9 @@ qosify dump` cannot answer.
 
 ### Status
 
-The full `qosify-status` output — CAKE statistics for egress and ingress — refreshed at LuCI's
-refresh interval while the tab is open.
+The plain `qosify-status` output, CAKE's statistics for egress and ingress, refreshed at LuCI's
+refresh interval while the tab is open. The text is sized so that the tins fit the box; only eight
+tins on a phone scroll sideways.
 
 ### Counters
 
