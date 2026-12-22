@@ -2050,6 +2050,15 @@ return view.extend({
 		});
 	},
 
+	// applyService() starts a stopped qosify, so an action that does not say Apply only
+	// reaches a running one. Resolves with true when qosify got the change.
+	applyIfUp:function(){
+		var self=this;
+		return callServiceList('qosify').then(isRunning,function(){return true;}).then(function(run){
+			return run?self.applyService().then(function(){return true;}):false;
+		});
+	},
+
 	// qosify.init in 25.12 and master pushes its config from service_running(),
 	// which procd runs on its own, asynchronously, after the instance starts; on
 	// 24.10 service_started() does it. reload pushes it once the ubus object is
@@ -2552,7 +2561,7 @@ return view.extend({
 		var written=false;
 		return self.activateRules(name).then(function(){
 			written=true;
-			return self.applyService();
+			return self.applyIfUp();
 		}).then(function(){
 			notify(_('%s is now the active rule set.').format(name),'info');
 		}).catch(function(e){
@@ -2582,8 +2591,8 @@ return view.extend({
 				written=true;
 				self.ruleDrafts.delete(name);
 				RULE_COUNTS.delete(name);
-				// applyService() starts a stopped qosify, so not for a file it does not load.
-				if(on)return self.applyService();
+				// Not for a file qosify does not load.
+				if(on)return self.applyIfUp();
 			}).then(function(){
 				notify(_('%s deleted.').format(name),'info');
 			}).catch(function(e){
@@ -2864,10 +2873,11 @@ return view.extend({
 			return listConfigs();
 		}).then(function(index){
 			// The stock list defaults /etc/qosify/*.conf matches the new file as well.
-			on=(activeRuleNames(index)||[]).indexOf(name)>=0;
-			return on?self.applyService():null;
-		}).then(function(){
-			notify((on?_('%s uploaded, qosify reloaded.'):_('%s uploaded. It is not active yet: use Make active to load it.')).format(RULES_DIR+name),'info');
+			var a=activeRuleNames(index);
+			on=a?a.indexOf(name)>=0:null;
+			return on?self.applyIfUp():null;
+		}).then(function(sent){
+			notify((sent?_('%s uploaded, qosify reloaded.'):on===false?_('%s uploaded. It is not active yet: use Make active to load it.'):_('%s uploaded.')).format(RULES_DIR+name),'info');
 			warns.forEach(function(t){notify(t,'warning');});
 		}).catch(function(e){
 			notify(written?_('%s was saved, but qosify could not apply it: %s').format(RULES_DIR+name,e):_('Upload failed: %s').format(e),'danger');
