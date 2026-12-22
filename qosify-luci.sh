@@ -3695,8 +3695,9 @@ return view.extend({
 					_('An empty %s stops all shaping. Continue?').format(UCI_PATH),_('Write empty file'),true);
 			}).then(function(go){
 				if(!go)return null;
-				var stopped=false;
+				var stopped=false,written=false;
 				self.lock();
+				ui.showModal(_('Saving'),[E('p',{},_('Stopping qosify and clearing the config...'))]);
 				// The file is emptied last: cleanup reads the device list from it.
 				return callRcInit('qosify','stop').then(function(){
 					return self.waitForStopped(4000);
@@ -3711,15 +3712,22 @@ return view.extend({
 				}).then(function(){
 					return restoreConfig('qosify','');
 				}).then(function(){
+					written=true;
+					ta.dataset.orig='';
 					return callUciRevert('qosify');
 				}).then(function(){
 					return reloadUci();
 				}).then(function(){
-					ta.dataset.orig='';
 					notify(stopped?_('Config cleared, qosify stopped.'):_('Config cleared.'),'info');
-					return self.refreshAll();
+					return self.refreshAll().finally(function(){ui.hideModal();});
 				}).catch(function(e){
-					notify(_('Save failed: %s').format(e),'danger');
+					ui.hideModal();
+					if(written){
+						notify(_('%s was cleared, but the page could not be refreshed: %s').format(UCI_PATH,e),'warning');
+						return self.refreshAll();
+					}
+					notify((stopped?_('qosify was stopped, but the config was not cleared: %s'):_('Save failed: %s')).format(e),'danger');
+					return self.refreshOverview();
 				}).finally(function(){self.unlock();});
 			});
 		});
