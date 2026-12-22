@@ -1398,7 +1398,9 @@ function ruleWarn(txt,names){
 	for(var i=0;i<lines.length;i++){
 		var l=lines[i],h=l.indexOf('#');
 		if(h>=0)l=l.slice(0,h);
-		l=trim(l);if(!l)continue;
+		if(!trim(l))continue;
+		// The loader's isspace() is ASCII only: a no-break space or BOM is part of a field.
+		l=trim(l.replace(/[^\S\t-\r ]/g,'?'));
 		var f=l.split(/\s+/);
 		if(f.length<2){add(bare,String(i+1));continue;}
 		if(f.length>2){add(xtra,String(i+1));continue;}
