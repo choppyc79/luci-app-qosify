@@ -155,8 +155,9 @@ also send a reload and wait for it, so the page shows the new state straight awa
 
   All four tabs are the height of the tallest, so switching tabs never moves the page.
 
-Values are checked before saving (bandwidth that `tc` might still accept only warns), and if
-the file changed on disk since the page loaded you are asked before it is overwritten.
+Values are checked before saving (bandwidth that `tc` might still accept only warns). Save & Apply
+writes every field shown into the file as it is on disk now; other lines in the file are kept. If the
+file changed on disk since the page loaded, you are asked first.
 
 ### Config
 
@@ -166,7 +167,8 @@ will quietly ignore — a section with no `name` or a name over 15 characters, m
 rate or overhead value, a non-numeric integer key, both directions off, no bandwidth, or
 `option nat 'true'` (qosify reads that as off; use `1`). A value that reaches `tc`, the overhead
 keys included, may hold only letters, digits, spaces, dots, underscores and hyphens; anything
-else blocks the save.
+else blocks the save. If the file changed on disk since the page loaded, you are asked before it is
+overwritten.
 
 **Quick Add** builds `defaults`, `class`, `alias`, `interface` and `device` sections from
 dropdowns, with each option explained underneath. **Reference** lists your classes, the DSCP
