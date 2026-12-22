@@ -21,8 +21,8 @@ restart_luci_services() {
 	# drops every login.
 	[ -f /etc/init.d/rpcd ] && /etc/init.d/rpcd reload 2>/dev/null
 	sleep 1
-	if [ -f /etc/init.d/uhttpd ]; then /etc/init.d/uhttpd restart 2>/dev/null
-	elif [ -f /etc/init.d/nginx ]; then /etc/init.d/nginx restart 2>/dev/null
+	if /etc/init.d/uhttpd enabled 2>/dev/null; then /etc/init.d/uhttpd restart 2>/dev/null
+	elif /etc/init.d/nginx enabled 2>/dev/null; then /etc/init.d/nginx restart 2>/dev/null
 	fi
 	return 0
 }
