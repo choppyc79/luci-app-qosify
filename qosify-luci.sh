@@ -1529,14 +1529,15 @@ function tx(v){return typeof v==='string'?[v]:v;}
 
 var noteSeen={};
 function notify(msg,kind){
-	var key=String(msg);
-	if(noteSeen[key])return null;
+	var key=String(msg),old=noteSeen[key];
+	// Only while it is on screen: Dismiss fades a note out, then removes it.
+	if(old&&old.isConnected&&!old.classList.contains('fade-out'))return null;
 	var n=ui.addNotification(null,E('p',{},tx(key)),kind||'info');
 	if(!n)return null;
-	noteSeen[key]=1;
+	noteSeen[key]=n;
 	var ms=(kind==='danger')?10000:(kind==='warning')?8000:5000;
 	setTimeout(function(){
-		delete noteSeen[key];
+		if(noteSeen[key]===n)delete noteSeen[key];
 		if(n&&n.parentNode)n.parentNode.removeChild(n);
 	},ms);
 	return n;
