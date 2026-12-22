@@ -4016,6 +4016,7 @@ return view.extend({
 		var self=this;
 		self.lock();
 		ui.showModal(_('Resetting'),[E('p',{},_('Restoring defaults...'))]);
+		var written=false;
 		return Promise.all([
 			fs.read('/usr/share/qosify-luci/qosify'),
 			fs.read('/usr/share/qosify-luci/00-defaults.conf')
@@ -4030,6 +4031,7 @@ return view.extend({
 				});
 			});
 		}).then(function(){
+			written=true;
 			return callUciRevert('qosify');
 		}).then(function(){
 			return reloadUci();
@@ -4040,7 +4042,8 @@ return view.extend({
 			return self.refreshAll().finally(function(){ui.hideModal();});
 		}).catch(function(e){
 			ui.hideModal();
-			notify(_('Reset failed: %s').format(e),'danger');
+			notify((written?_('Reset to defaults, but qosify could not apply it: %s'):_('Reset failed: %s')).format(e),'danger');
+			return self.refreshAll();
 		}).finally(function(){self.unlock();});
 	},
 
