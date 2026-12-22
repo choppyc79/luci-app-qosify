@@ -1066,6 +1066,11 @@ function statusActive(st){
 	}
 	return false;
 }
+// The same for the one section given, whose status key is its `option name`.
+function sectActive(st,sn,w){
+	var t=st&&st[sn&&sn.type==='device'?'devices':'interfaces'];
+	return !st?null:sn?!!(t&&t[w.name]&&t[w.name].active):statusActive(st);
+}
 function statusCount(st){
 	var groups=['interfaces','devices'],i,k,t,n=0;
 	for(i=0;i<groups.length;i++){
@@ -1822,7 +1827,7 @@ return view.extend({
 		}
 
 		var enBadge=E('span',{'id':'q-en-badge'});
-		this.updateEnBadge(enBadge,ctx,enChecked);
+		this.updateEnBadge(enBadge,ctx,enChecked,sn,w);
 		// qosify.init passes `option name` to add_interface(); without it the daemon
 		// gets an empty device and the section is never applied. Only `config
 		// interface` is named after the netifd interface; a `config device` names a
@@ -1985,9 +1990,10 @@ return view.extend({
 		return tick();
 	},
 
-	updateEnBadge:function(el,ctx,enChecked){
-		if(ctx.active==null&&enChecked){el.className='label warning';dom.content(el,_('Status Unknown'));}
-		else if(ctx.active){el.className='label success';dom.content(el,_('Active'));}
+	updateEnBadge:function(el,ctx,enChecked,sn,w){
+		var active=sectActive(ctx.status,sn,w);
+		if(active==null&&enChecked){el.className='label warning';dom.content(el,_('Status Unknown'));}
+		else if(active){el.className='label success';dom.content(el,_('Active'));}
 		else if(ctx.running&&enChecked){el.className='label warning';dom.content(el,_('Enabled — Not Shaping (check config)'));}
 		else if(enChecked){el.className='label warning';dom.content(el,_('Enabled — Not Running'));}
 		else{el.className='label danger';dom.content(el,_('Disabled'));}
@@ -3647,7 +3653,7 @@ return view.extend({
 		}).then(function(){
 			return self.applyService();
 		}).then(function(){
-			return self.checkShapingForSave(_('Settings saved'));
+			return self.checkShapingForSave(_('Settings saved'),sn,kv);
 		}).then(function(msg){
 			notify(msg.text,msg.kind);
 			// After the refresh, which looks up the queues of the device now configured.
@@ -3796,21 +3802,22 @@ return view.extend({
 	// qosify object goes with the daemon, so an unanswered call is only unknown
 	// while qosify runs; a stopped qosify is plainly not shaping. A retry costs one
 	// ubus call, so an unanswered one is retried like an idle reply.
-	waitForShaping:function(tries){
+	waitForShaping:function(tries,sn,w){
 		var self=this;
 		return callQosifyStatus().catch(function(){
 			return callServiceList('qosify').then(function(r){return isRunning(r)?null:{};},function(){return null;});
 		}).then(function(st){
-			var a=st?statusActive(st):null;
+			var a=sectActive(st,sn,w);
 			if(a||tries<=1)return a;
-			return new Promise(function(res){setTimeout(res,700);}).then(function(){return self.waitForShaping(tries-1);});
+			return new Promise(function(res){setTimeout(res,700);}).then(function(){return self.waitForShaping(tries-1,sn,w);});
 		});
 	},
 
-	checkShapingForSave:function(prefix){
-		var sn=ifSect(),w=(sn&&uci.get('qosify',sn.id))||{};
+	// With the section and options just saved the answer is for that section alone.
+	checkShapingForSave:function(prefix,one,kv){
+		var sn=one||ifSect(),w=kv||(sn&&uci.get('qosify',sn.id))||{};
 		if(uciBool(w.disabled,false))return Promise.resolve({text:_('%s, applied (QoS disabled).').format(prefix),kind:'info'});
-		return this.waitForShaping(3).then(function(active){
+		return this.waitForShaping(3,one,w).then(function(active){
 			if(active)return {text:_('%s, applied.').format(prefix),kind:'info'};
 			// An unanswered status call is not a report of idle qdiscs: saying "not
 			// shaping" there turns a stale ACL into a false negative on a box that is.
@@ -4253,8 +4260,8 @@ return view.extend({
 			self.fillSect('qos-cfg-sect',self.buildCfgSect(ctx));
 			var bd=$('q-en-badge');
 			if(bd){
-				var sn=ifSect(),w=(sn&&uci.get('qosify',sn.id))||{};
-				self.updateEnBadge(bd,ctx,w['.name']!=null&&!uciBool(w.disabled,false));
+				var qs=self._qs.sn,sn=qs&&uci.get('qosify',qs.id)?qs:ifSect(),w=(sn&&uci.get('qosify',sn.id))||{};
+				self.updateEnBadge(bd,ctx,w['.name']!=null&&!uciBool(w.disabled,false),sn,w);
 			}
 			return self.updateRuleFiles(ctx.files).then(function(){return ctx;});
 		}).finally(function(){self.unlock();});
