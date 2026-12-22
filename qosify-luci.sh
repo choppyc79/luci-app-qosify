@@ -2558,7 +2558,7 @@ return view.extend({
 			}).then(function(warns){
 				self.staged.clear();
 				ui.hideModal();
-				notify(_('%s uploaded, qosify reloaded.').format(items.map(function(it){return configPath(it[0]);}).join(' & ')),'info');
+				notify((warns.applied?_('%s uploaded, qosify reloaded.'):_('%s uploaded.')).format(items.map(function(it){return configPath(it[0]);}).join(' & ')),'info');
 				warns.forEach(function(t){notify(t,'warning');});
 			}).catch(function(e){
 				ui.hideModal();
@@ -2571,8 +2571,8 @@ return view.extend({
 	},
 
 	// Writes checked [name,text] pairs, the config first, and reloads qosify once.
-	// Resolves with the rule warnings to show. An error after the first write carries
-	// the names already written in e.saved, and its message says so.
+	// Resolves with the rule warnings to show, with .applied set when qosify was reloaded.
+	// An error after the first write has the written names in .saved and in its message.
 	writeFiles:function(list){
 		var self=this,warns=[],done=[],config=false;
 		return list.reduce(function(p,it){
@@ -2602,7 +2602,8 @@ return view.extend({
 			return config?null:listConfigs().catch(function(){return null;});
 		}).then(function(index){
 			var a=activeRuleNames(index);
-			if(!a||list.some(function(it){return a.indexOf(it[0])>=0;}))return self.applyService();
+			if(!a||list.some(function(it){return a.indexOf(it[0])>=0;}))
+				return self.applyService().then(function(){warns.applied=true;});
 		}).then(function(){return warns;}).catch(function(e){
 			if(!done.length)throw e;
 			var msg=done.length<list.length?_('%s was saved but the rest was not, and qosify was not reloaded: %s'):_('%s was saved, but qosify could not apply it: %s');
@@ -2665,7 +2666,7 @@ return view.extend({
 		try{
 			var warns=await self.writeFiles(list);
 			ui.hideModal();
-			notify(_('%s restored, qosify reloaded.').format(paths),'info');
+			notify((warns.applied?_('%s restored, qosify reloaded.'):_('%s restored.')).format(paths),'info');
 			if(skipped.length)notify(_('Left out of the restore: %s').format(skipped.join(', ')),'warning');
 			warns.forEach(function(t){notify(t,'warning');});
 		}
