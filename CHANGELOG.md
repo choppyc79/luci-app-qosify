@@ -3,6 +3,12 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.55 — 2026-12-22
+
+- **Live**: Queue delay and the class shares show as soon as the tab opens, and the graphs about two seconds later.
+- **Live**: The graphs are kept while the page is open, so they are still there when you come back from another tab.
+- **Live**: Boxes keep their normal size while they wait for data, with the message in the middle.
+
 ## v3.2.54 — 2026-12-22
 
 - **Live**: Packets per class no longer shows its key above the graph. Hover over the graph, or tap it on a phone, for
