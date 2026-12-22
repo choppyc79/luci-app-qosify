@@ -6159,10 +6159,18 @@ JSEOF
 	}
 }
 
+/* Material centres every cell of a section table with !important. */
+:root:has(link[href*="/luci-static/material"]) :is(#qos-svc-sect, #qos-cfg-sect, #qos-ad) .table .td:first-child {
+	text-align: left !important;
+}
+
+:root:has(link[href*="/luci-static/material"]) #qos-svc-sect .qos-cnt .table .td:nth-child(n+2) {
+	text-align: right !important;
+}
+
 /* Material leaves no space under its tab bar. */
-:root:has(link[href*="/luci-static/material"]) #qos-cn .qos-cn-tiles,
-:root:has(link[href*="/luci-static/material"]) #qos-lv .qos-lv-top {
-	padding-top: var(--qos-gap);
+:root:has(link[href*="/luci-static/material"]) :is(#qos-ov, #qos-cf, #qos-ru, #qos-st, #qos-cn, #qos-lv, #qos-ad)[data-tab-active="true"] {
+	padding-top: var(--qos-gap) !important;
 }
 
 /* Material centres these cells with !important, away from their right-aligned headings. */
