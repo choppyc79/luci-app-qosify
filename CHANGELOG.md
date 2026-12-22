@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.56 — 2026-12-22
+
+- The Network menu entry, the page heading and the Status → Overview card now read QoSify, as qosify's own README
+  spells it. Package, file, command and service names are unchanged.
+
 ## v3.2.55 — 2026-12-22
 
 - **Live**: Queue delay and the class shares show as soon as the tab opens, and the graphs about two seconds later.
