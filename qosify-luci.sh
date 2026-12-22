@@ -2444,10 +2444,13 @@ return view.extend({
 			_('%s is deleted from the router and cannot be restored. Download it first if you need a copy.').format(RULES_DIR+name),
 			_('Delete'),true).then(function(go){
 			if(!go)return null;
-			var a=activeRuleNames(self.ruleFiles)||[];
 			self.lock();
 			ui.showModal(_('Deleting'),[E('p',{},[_('Deleting %s and reloading qosify...').format(name)])]);
-			return Promise.resolve(a.length===1&&a[0]===name?self.activateRules(DEFAULT_RULES):null).then(function(){
+			// Read now: the Advanced tab is not polled, so the list on screen can be old.
+			return listConfigs().then(function(index){
+				var a=activeRuleNames(index)||[];
+				return a.length===1&&a[0]===name?self.activateRules(DEFAULT_RULES):null;
+			}).then(function(){
 				return callFileDelete(name);
 			}).then(function(){
 				self.ruleDrafts.delete(name);
@@ -2562,13 +2565,12 @@ return view.extend({
 	// Writes checked [name,text] pairs, the config first, and reloads qosify once.
 	// Resolves with the rule warnings to show.
 	writeFiles:function(list){
-		var self=this,warns=[],reload=false,defaults=false,config=false;
-		var a=activeRuleNames(self.ruleFiles);
+		var self=this,warns=[],defaults=false,config=false;
 		return list.reduce(function(p,it){
 			return p.then(function(){
 				var name=it[0],d=it[1];
 				if(name==='qosify'){
-					reload=config=true;
+					config=true;
 					return callUciRevert('qosify').then(function(){return restoreConfig('qosify',d);}).then(function(){
 						uci.unload('qosify');
 						return uci.load('qosify');
@@ -2576,7 +2578,6 @@ return view.extend({
 				}
 				ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
 				if(name===DEFAULT_RULES)defaults=true;
-				else if(!a||a.indexOf(name)>=0)reload=true;
 				return restoreConfig(name,d).then(function(){
 					self.ruleDrafts.delete(name);
 					RULE_COUNTS.delete(name);
@@ -2587,7 +2588,12 @@ return view.extend({
 			// unless a config came with it: that config names the set to load.
 			if(defaults&&!config)return self.activateRules(DEFAULT_RULES,true);
 		}).then(function(){
-			if(reload||defaults)return self.applyService();
+			// Read after the writes: a glob in list defaults can match a new file as well.
+			// With the list unknown, qosify is reloaded.
+			return config?null:listConfigs().catch(function(){return null;});
+		}).then(function(index){
+			var a=activeRuleNames(index);
+			if(!a||list.some(function(it){return a.indexOf(it[0])>=0;}))return self.applyService();
 		}).then(function(){return warns;});
 	},
 
@@ -3899,8 +3905,12 @@ return view.extend({
 	// Points `list defaults` in /etc/config/qosify at this one file, so qosify loads
 	// only that rule set. Skipped when it already is the only one loaded.
 	activateRules:async function(name,force){
-		var a=activeRuleNames(this.ruleFiles);
-		if(!force&&a&&a.length===1&&a[0]===name)return;
+		// Read now, as another session can have switched since the last poll. With the
+		// list unknown, the config is written.
+		var index=force?null:await listConfigs().catch(function(){return null;}),a=activeRuleNames(index);
+		if(index&&!index.files.some(function(f){return f.name===name;}))
+			throw new Error(_('%s is no longer on the router.').format(RULES_DIR+name));
+		if(a&&a.length===1&&a[0]===name)return;
 		var cur=await readConfig('qosify');
 		var next=configData(setDefaultsList(configText(cur.data),rulePattern(name)));
 		var result=await callFileWrite('qosify',next,cur.stamp);
