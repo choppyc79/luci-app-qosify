@@ -453,6 +453,11 @@ function sameFile(a, b) {
 		a.size == b.size && a.mtime == b.mtime && a.ctime == b.ctime;
 }
 
+// Sent with a read and back with a write, so a write can tell that the file changed since.
+function stamp(s) {
+	return join(':', [ s.inode, s.size, s.mtime, s.ctime ]);
+}
+
 function target(request, restore) {
 	const name = request.args.name;
 	if (!safeDirectory('/etc') || (name != 'qosify' && !ruleName(name)) ||
@@ -543,7 +548,7 @@ function readConfig(request) {
 	const data = readFile(path, s);
 	if (data == null)
 		exit(UBUS_STATUS_NOT_FOUND);
-	return { data: b64enc(data), size: s.size, mtime: s.mtime };
+	return { data: b64enc(data), size: s.size, mtime: s.mtime, stamp: stamp(s) };
 }
 
 function writeConfig(request, restore) {
@@ -569,10 +574,8 @@ function writeConfig(request, restore) {
 		const current = lstat(path);
 		if (restore)
 			conflict = before ? !sameFile(before, current) : current != null;
-		else {
-			const expected = b64dec(request.args.expected);
-			conflict = expected == null || !sameFile(before, current) || readFile(path, current) != expected;
-		}
+		else
+			conflict = !sameFile(before, current) || stamp(current) != request.args.expected;
 		if (!conflict)
 			saved = rename(staged, path);
 	}
@@ -964,9 +967,9 @@ var callUciRevert=rpc.declare({
 });
 var callFilesList=rpc.declare({object:'qosify.files',method:'list',reject:true});
 var callFileRead=rpc.declare({object:'qosify.files',method:'read',params:['name'],reject:true,nobatch:true});
-var callFileWrite=rpc.declare({object:'qosify.files',method:'write',params:['name','data','expected'],reject:true});
+var callFileWrite=rpc.declare({object:'qosify.files',method:'write',params:['name','data','expected'],reject:true,nobatch:true});
 var callFileDelete=rpc.declare({object:'qosify.files',method:'delete',params:['name'],reject:true});
-var callFileRestore=rpc.declare({object:'qosify.files',method:'restore',params:['name','data'],reject:true});
+var callFileRestore=rpc.declare({object:'qosify.files',method:'restore',params:['name','data'],reject:true,nobatch:true});
 
 function configPath(name){return name==='qosify'?UCI_PATH:RULES_DIR+name;}
 function listConfigs(){
@@ -1125,10 +1128,13 @@ function activeRuleNames(index){
 }
 
 var RULE_SLOT=/^0[1-5]-[A-Za-z0-9._+ -]+\.conf$/;
+// base64 plus the JSON around it must fit uhttpd's 64 KB limit on a ubus POST.
+var MAX_FILE=48128;
+function sizeError(d){return new TextEncoder().encode(d).length>MAX_FILE?_('File too large (max 47KB)'):null;}
 function readUpload(f){
 	return new Promise(function(res,rej){
 		if(f.size<1)return rej(_('Empty file'));
-		if(f.size>65536)return rej(_('File too large (max 64KB)'));
+		if(f.size>MAX_FILE)return rej(_('File too large (max 47KB)'));
 		var r=new FileReader();
 		r.onload=function(){res(String(r.result).replace(/\r\n/g,'\n'));};
 		r.onerror=function(){rej(_('Read error'));};
@@ -1138,12 +1144,16 @@ function readUpload(f){
 function validateUci(d){
 	if(/\x00/.test(d))return _('Binary content rejected');
 	if(!HAS_CFG.test(d))return _('No valid UCI config stanzas');
+	var big=sizeError(d);
+	if(big)return big;
 	var hard=cfgLint(cfgOpts(d)).filter(function(x){return x.hard;});
 	return hard.length?hard.map(function(x){return x.t;}).join('; '):null;
 }
 
 function validateRules(d){
 	if(/\x00/.test(d))return _('Binary content rejected');
+	var big=sizeError(d);
+	if(big)return big;
 	var lines=d.split('\n');
 	for(var i=0;i<lines.length;i++){
 		var l=lines[i];
@@ -2545,7 +2555,7 @@ return view.extend({
 		try{
 			if(f.size>1048576)throw new Error(_('File too large (max 1MB)'));
 			var decoder=new TextDecoder('utf-8',{fatal:true}),seen={};
-			var entries=await zip.read(await f.arrayBuffer(),64,65536);
+			var entries=await zip.read(await f.arrayBuffer(),64,MAX_FILE);
 			entries.forEach(function(e){
 				var p=e.path.replace(/\\/g,'/'),m=p.match(/(?:^|\/)etc\/(?:config\/(qosify)|qosify\/([^/]+))$/);
 				var name=m?(m[1]||m[2]):null;
@@ -3600,7 +3610,8 @@ return view.extend({
 	},
 
 	writeConfig:function(ta,data){
-		var self=this;
+		var self=this,big=sizeError(data);
+		if(big){notify(_('Error: %s').format(big),'danger');return null;}
 		self.lock();
 		ui.showModal(_('Saving'),[E('p',{},_('Writing config and reloading qosify...'))]);
 		var written=false;
@@ -3803,7 +3814,7 @@ return view.extend({
 			ui.showModal(_('Saving'),[E('p',{},_('Writing rules and reloading qosify...'))]);
 			modal=true;
 			var encoded=configData(data);
-			var result=await callFileWrite(name,encoded,onDisk.data);
+			var result=await callFileWrite(name,encoded,onDisk.stamp);
 			if(result&&result.conflict)
 				throw new Error(_('%s changed again on disk. Review the file and try saving again.').format(path));
 			if(!result||!result.saved)throw new Error(_('Could not write %s.').format(path));
@@ -3837,7 +3848,7 @@ return view.extend({
 		if(!force&&a&&a.length===1&&a[0]===name)return;
 		var cur=await readConfig('qosify');
 		var next=configData(setDefaultsList(configText(cur.data),rulePattern(name)));
-		var result=await callFileWrite('qosify',next,cur.data);
+		var result=await callFileWrite('qosify',next,cur.stamp);
 		if(!result||!result.saved)throw new Error(_('Could not update %s.').format(UCI_PATH));
 		await callUciRevert('qosify');
 		uci.unload('qosify');
