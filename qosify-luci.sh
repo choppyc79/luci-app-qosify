@@ -3632,8 +3632,10 @@ return view.extend({
 			return self.checkShapingForSave(_('Settings saved'));
 		}).then(function(msg){
 			notify(msg.text,msg.kind);
-			self.lintAll().forEach(function(t){notify(t,'warning');});
-			return self.refreshAll().finally(function(){ui.hideModal();});
+			// After the refresh, which looks up the queues of the device now configured.
+			return self.refreshAll().then(function(){
+				self.lintAll().forEach(function(t){notify(t,'warning');});
+			}).finally(function(){ui.hideModal();});
 		}).catch(function(e){
 			ui.hideModal();
 			if(written){
@@ -3742,8 +3744,10 @@ return view.extend({
 		}).then(function(msg){
 			ta.dataset.orig=data;
 			notify(msg.text,msg.kind);
-			self.lintAll().forEach(function(t){notify(t,'warning');});
-			return self.refreshAll().finally(function(){ui.hideModal();});
+			// After the refresh, which looks up the queues of the device now configured.
+			return self.refreshAll().then(function(){
+				self.lintAll().forEach(function(t){notify(t,'warning');});
+			}).finally(function(){ui.hideModal();});
 		}).catch(function(e){
 			ui.hideModal();
 			if(written){
