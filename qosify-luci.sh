@@ -984,6 +984,15 @@ var callFileWrite=rpc.declare({object:'qosify.files',method:'write',params:['nam
 var callFileDelete=rpc.declare({object:'qosify.files',method:'delete',params:['name'],reject:true});
 var callFileRestore=rpc.declare({object:'qosify.files',method:'restore',params:['name','data'],reject:true,nobatch:true});
 
+// uci.unload() empties the config until the reply, so the last values stay until then
+// and are kept when the call fails.
+function reloadUci(){
+	var old=uci.state.values.qosify,p;
+	uci.unload('qosify');
+	p=uci.load('qosify');
+	if(old)uci.state.values.qosify=old;
+	return p;
+}
 function configPath(name){return name==='qosify'?UCI_PATH:RULES_DIR+name;}
 function listConfigs(){
 	return callFilesList().then(function(result){
@@ -3616,8 +3625,7 @@ return view.extend({
 			written=true;
 			return callUciRevert('qosify');
 		}).then(function(){
-			uci.unload('qosify');
-			return uci.load('qosify');
+			return reloadUci();
 		}).then(function(){
 			return self.applyService();
 		}).then(function(){
@@ -3704,8 +3712,7 @@ return view.extend({
 				}).then(function(){
 					return callUciRevert('qosify');
 				}).then(function(){
-					uci.unload('qosify');
-					return uci.load('qosify');
+					return reloadUci();
 				}).then(function(){
 					ta.dataset.orig='';
 					notify(stopped?_('Config cleared, qosify stopped.'):_('Config cleared.'),'info');
@@ -3728,8 +3735,7 @@ return view.extend({
 			written=true;
 			return callUciRevert('qosify');
 		}).then(function(){
-			uci.unload('qosify');
-			return uci.load('qosify');
+			return reloadUci();
 		}).then(function(){
 			return self.applyService();
 		}).then(function(){
@@ -4024,8 +4030,7 @@ return view.extend({
 		}).then(function(){
 			return callUciRevert('qosify');
 		}).then(function(){
-			uci.unload('qosify');
-			return uci.load('qosify');
+			return reloadUci();
 		}).then(function(){
 			return self.applyService();
 		}).then(function(){
@@ -4197,13 +4202,16 @@ return view.extend({
 	// forks, and the parts of the page that hold user input or focus are patched
 	// in place rather than rebuilt.
 	refreshOverview:function(){
-		var self=this;
+		var self=this,failed=false;
 		self.lock();
-		uci.unload('qosify');
 		// uci.load() rejects when the config is missing; the service table must still refresh.
-		return uci.load('qosify').catch(function(){}).then(function(){
+		return reloadUci().catch(function(){failed=true;}).then(function(){
 			return self.gatherCtx(false);
 		}).then(function(ctx){
+			if(failed){
+				ctx.cfgOk=false;
+				if(ctx.files&&!ctx.files.config)uci.unload('qosify');
+			}
 			self.updateSvcTable(ctx);
 			self.fillSect('qos-cfg-sect',self.buildCfgSect(ctx));
 			var bd=$('q-en-badge');
