@@ -328,6 +328,9 @@ force_defaults() {
 	mkdir -p "$CONFIG_DIR"
 	cp "$TPL_DIR/00-defaults.conf" "$DEFAULTS_FILE"
 	cp "$TPL_DIR/qosify" "$UCI_CONFIG"
+	# Uncommitted changes would apply to the new file; uci can only drop them
+	# once it parses.
+	uci -q revert qosify
 }
 
 install_menu() {
