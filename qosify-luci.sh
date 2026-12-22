@@ -1730,7 +1730,7 @@ return view.extend({
 		root.appendChild(E('h2',{},_('qosify')));
 		root.appendChild(E('div',{'class':'cbi-map-descr'},_('Traffic shaping and DSCP classification via qosify')));
 
-		var names={ov:'overview',cf:'config',ru:'rules',ad:'advanced',st:'status',cn:'counters'};
+		var names={ov:'overview',cf:'config',ru:'rules',ad:'advanced',st:'status',cn:'counters',lv:'live'};
 		var hash=(location.hash||'').slice(1),want='ov',k;
 		for(k in names)if(names[k]===hash)want=k;
 
@@ -1740,6 +1740,7 @@ return view.extend({
 		 ['ru',_('Rules'),this.tabRules(ctx)],
 		 ['st',_('Status'),this.tabStatus(ctx)],
 		 ['cn',_('Counters'),this.tabCounters(ctx)],
+		 ['lv',_('Live'),this.tabLive()],
 		 ['ad',_('Advanced'),this.tabAdvanced(ctx)]].forEach(function(t){
 			var pane=t[2];
 			pane.setAttribute('data-tab',t[0]);
@@ -1753,6 +1754,7 @@ return view.extend({
 				// this from a requestAnimationFrame, so the pane is in the DOM.
 				if(t[0]==='st')self.refreshStatus();
 				if(t[0]==='cn')self.refreshCounters();
+				if(t[0]==='lv')self.startLive();
 				if(t[0]==='ru'){self.refreshDyn();self.refreshRuleFiles();}
 				if(t[0]==='ad')self.refreshRuleFiles();
 				self.fitEditor();
@@ -1785,6 +1787,7 @@ return view.extend({
 		poll.add(function(){if(self.currentTab!=='ov'||self._n)return;return self.refreshOverview();});
 		poll.add(function(){if(self.currentTab!=='st'||self._n)return;return self.refreshStatus();});
 		poll.add(function(){if(self.currentTab!=='cn'||self._n)return;return self.refreshCounters();});
+		poll.add(function(){if(self.currentTab!=='lv'||self._n)return;return self.refreshLive();});
 		poll.add(function(){if(self.currentTab!=='ru'||self._n)return;return Promise.all([self.refreshDyn(),self.refreshRuleFiles()]);});
 	},
 
@@ -3131,6 +3134,226 @@ return view.extend({
 			E('div',{'class':'cbi-page-actions'},E('button',{'class':'cbi-button cbi-button-negative','id':'qos-btn-cnreset','disabled':'',
 				'click':function(){return self.resetCounters();}},_('Reset counters')))
 		]);
+	},
+
+	// Live: rates from successive reads of the CAKE tin counters (qosify-status)
+	// and get_stats, drawn while the tab is open. Nothing is kept once the page
+	// closes, and the graphs start empty each time the tab opens. A rate needs two
+	// reads, so the first one only sets the baseline. Without write access there is
+	// no qosify-status, so only the class graph is drawn.
+	tabLive:function(){
+		var self=this,lv=this._lv={samples:[],prev:null,win:60,paused:false,busy:false,running:null,stats:null,leg:''};
+		function seg(s){
+			return E('button',{'class':'cbi-button','type':'button','data-w':s,'click':function(){lv.win=s;self.liveDraw();}},
+				s<120?_('1 min'):_('%d min').format(s/60));
+		}
+		function card(id,title){
+			var b=E('div',{'class':'qos-lv-bd','id':'qos-lv-'+id+'-b'});
+			if(id==='up'||id==='dn'||id==='pk'){
+				b.addEventListener('pointermove',function(ev){self.liveHover(id,ev);});
+				b.addEventListener('pointerleave',function(){self.liveHover(id,null);});
+			}
+			return E('div',{'class':'qos-lv-card'},[E('div',{'class':'qos-lv-hd'},[E('span',{},title),E('span',{'id':'qos-lv-'+id+'-v'})]),b]);
+		}
+		return E('div',{'id':'qos-lv'},[
+			E('div',{'class':'qos-lv-top'},[
+				E('span',{'class':'qos-lv-state','id':'qos-lv-state'}),
+				E('span',{'class':'qos-lv-win','id':'qos-lv-win'},[seg(60),seg(300),seg(900)]),
+				E('button',{'class':'cbi-button','type':'button','id':'qos-lv-pause','click':function(){
+					lv.paused=!lv.paused;
+					self.liveDraw();
+				}},_('Pause'))
+			]),
+			E('div',{'id':'qos-lv-msg'}),
+			E('div',{'class':'qos-lv-leg','id':'qos-lv-leg'}),
+			E('div',{'class':'qos-lv-kpi','id':'qos-lv-kpi'}),
+			E('div',{'class':'qos-lv-grid'},[
+				card('up',_('Upload by tin')),card('dn',_('Download by tin')),
+				card('pk',_('Packets per class')),card('dr',_('Drops by tin'))
+			]),
+			E('p',{'class':'qos-lv-note'},_('The graphs fill in while this tab is open. Nothing is stored on the router.'))
+		]);
+	},
+
+	// Opening the tab starts a new history: the page was not reading while it was shut.
+	startLive:function(){
+		var self=this,lv=this._lv;
+		lv.samples=[];
+		lv.prev=null;
+		lv.paused=false;
+		this.liveDraw();
+		return this.refreshLive().then(function(){setTimeout(function(){self.refreshLive();},2000);});
+	},
+
+	refreshLive:function(){
+		var self=this,lv=this._lv;
+		if(self.currentTab!=='lv'||lv.paused||lv.busy)return Promise.resolve();
+		lv.busy=true;
+		return Promise.all([
+			callServiceList('qosify').catch(function(){return null;}),
+			callQosifyStats().catch(function(){return null;})
+		]).then(function(d){
+			var running=d[0]?isRunning(d[0]):null;
+			return Promise.all([running,running?d[1]:null,
+				running&&!self.readonly?L.resolveDefault(fs.exec('/usr/sbin/qosify-status',[]),null):null]);
+		}).then(function(r){
+			self.liveSample(r[0],r[1],r[2]);
+		}).finally(function(){lv.busy=false;});
+	},
+
+	// One reading turned into a rate sample against the one before it: bits per
+	// second per tin and direction, drops since the last read, packets per second
+	// per class. A counter that went down (a reload or reset) gives no rate.
+	liveSample:function(running,stats,exec){
+		var lv=this._lv,now=Date.now(),cur={t:now,dir:{},pk:{}},prev=lv.prev,self=this,m=this.cakeModes(),
+			mode=m.length===1&&MODES.indexOf(m[0])>=0?m[0]:null,s,dt;
+		lv.running=running;
+		lv.stats=stats;
+		if(!running){lv.samples=[];lv.prev=null;this.liveDraw();return;}
+		(this.readonly?[]:this.cakeTins(exec&&exec.stdout)).forEach(function(g){
+			if(!cur.dir[g.dir])cur.dir[g.dir]=g.map(function(r){return {name:r.name,color:r.color,bytes:r.bytes||0,drops:r.drops||0};});
+		});
+		if(stats)this.classTotals(stats,mode).forEach(function(r){cur.pk[r.name]={pk:r.pk,color:r.color};});
+		lv.prev=cur;
+		if(prev&&(dt=(now-prev.t)/1000)>0&&dt<120){
+			s={t:now,dir:{},pk:{}};
+			Object.keys(cur.dir).forEach(function(d){
+				var p=prev.dir[d];
+				if(p&&p.length===cur.dir[d].length)s.dir[d]=cur.dir[d].map(function(r,i){
+					return {name:r.name,color:r.color,bps:Math.max(0,r.bytes-p[i].bytes)*8/dt,drop:Math.max(0,r.drops-p[i].drops)};});
+			});
+			Object.keys(cur.pk).forEach(function(k){
+				if(prev.pk[k])s.pk[k]={color:cur.pk[k].color,pps:Math.max(0,cur.pk[k].pk-prev.pk[k].pk)/dt};
+			});
+			lv.samples.push(s);
+			while(lv.samples.length&&lv.samples[0].t<now-900000-60000)lv.samples.shift();
+		}
+		self.liveDraw();
+	},
+
+	// The graphs are built again on every sample; they are small SVG and the tab
+	// is only open while someone looks at it. Areas and lines are scaled to a round
+	// maximum for the window shown.
+	liveDraw:function(){
+		var lv=this._lv,self=this,smp=lv.samples,last=smp[smp.length-1],t1=last?last.t:Date.now(),w=lv.win*1000,
+			vis=smp.filter(function(x){return x.t>=t1-w;}),run=lv.running,
+			st=$('qos-lv-state'),msg=$('qos-lv-msg');
+		if(!st)return;
+		st.className='qos-lv-state'+(lv.paused?' off':'');
+		st.textContent=lv.paused?_('Paused'):_('Live, every %d s').format(+(L.env&&L.env.pollinterval)||5);
+		$('qos-lv-pause').textContent=lv.paused?_('Resume'):_('Pause');
+		Array.prototype.forEach.call($('qos-lv-win').childNodes,function(b){
+			b.className='cbi-button'+(+b.getAttribute('data-w')===lv.win?' cbi-button-action':'');
+		});
+		dom.content(msg,run===false?E('div',{'class':'alert-message warning'},_('qosify is not running. Start from the Overview tab.')):
+			run==null?E('div',{'class':'alert-message warning'},_('rpcd is not answering for qosify, so the service state is unknown.')):
+			self.readonly?emP(_('The tin graphs need write access to read the CAKE counters.')):'');
+		function ser(dir){
+			var rows=(last&&last.dir[dir])||[];
+			return rows.map(function(r,i){
+				return {name:r.name,color:r.color,get:function(x){var a=x.dir[dir];return a&&a.length===rows.length?a[i].bps:0;}};
+			});
+		}
+		function fmt(v){
+			v=Number(v)||0;
+			return v>=1e9?(v/1e9).toFixed(2)+' Gbit':v>=1e6?(v/1e6).toFixed(1)+' Mbit':v>=1e3?(v/1e3).toFixed(0)+' kbit':Math.round(v)+' bit';
+		}
+		function sum(x,dir){return (x.dir[dir]||[]).reduce(function(p,r){return p+r.bps;},0);}
+		var ok=run&&vis.length>1,up=ser('egress'),dn=ser('ingress'),pk={},busy={},drops={},names=[],leg=[];
+		vis.forEach(function(x){
+			Object.keys(x.pk).forEach(function(k){pk[k]=pk[k]||{color:x.pk[k].color,max:0};pk[k].max=Math.max(pk[k].max,x.pk[k].pps);});
+			['egress','ingress'].forEach(function(d){(x.dir[d]||[]).forEach(function(r){
+				busy[r.name]=(busy[r.name]||0)+r.bps;
+				if(!drops[r.name]){drops[r.name]={color:r.color,n:0};names.push(r.name);}
+				drops[r.name].n+=r.drop;
+			});});
+		});
+		(up.length?up:dn).forEach(function(x){leg.push(x);});
+		var sig=leg.map(function(x){return x.name+x.color;}).join();
+		if(sig!==lv.leg){
+			lv.leg=sig;
+			dom.content($('qos-lv-leg'),leg.map(function(x){return E('span',{},[E('span',{'class':'qos-sw','style':'background:'+x.color}),x.name]);}));
+		}
+		var tot=0,top=null,nd=0;
+		Object.keys(busy).forEach(function(k){tot+=busy[k];if(!top||busy[k]>busy[top])top=k;});
+		Object.keys(drops).forEach(function(k){nd+=drops[k].n;});
+		function kpi(v,l){return E('div',{},[E('b',{},v),E('span',{},l)]);}
+		dom.content($('qos-lv-kpi'),ok?[kpi(last?fmt(sum(last,'egress')):'-',_('Upload now')),kpi(last?fmt(sum(last,'ingress')):'-',_('Download now')),
+			kpi(String(nd),_('Drops in this window')),
+			kpi(top&&tot?top:'-',top&&tot?_('Busiest tin, %d%%').format(Math.round(busy[top]*100/tot)):_('Busiest tin'))]:'');
+		function none(id,t){dom.content($('qos-lv-'+id+'-b'),emP(t));$('qos-lv-'+id+'-b').qosMap=null;$('qos-lv-'+id+'-v').textContent='';}
+		var wait=run?_('Collecting data...'):'-';
+		if(!ok){['up','dn','pk','dr'].forEach(function(i){none(i,wait);});return;}
+		if(self.readonly||!up.length)none('up',self.readonly?_('Requires write access.'):_('No CAKE tin statistics.'));
+		else self.liveChart('up',up,vis,t1,true,fmt);
+		if(self.readonly||!dn.length)none('dn',self.readonly?_('Requires write access.'):_('No CAKE tin statistics.'));
+		else self.liveChart('dn',dn,vis,t1,true,fmt);
+		var ps=Object.keys(pk).filter(function(k){return pk[k].max>0;}).sort(function(a,b){return pk[b].max-pk[a].max;}).slice(0,6).map(function(k){
+			return {name:k,color:pk[k].color,get:function(x){return x.pk[k]?x.pk[k].pps:0;}};});
+		if(ps.length)self.liveChart('pk',ps,vis,t1,false,function(v){return Math.round(v).toLocaleString()+' /s';});
+		else none('pk',_('No class traffic yet.'));
+		var db=$('qos-lv-dr-b'),mx=0;
+		names.forEach(function(k){if(drops[k].n>mx)mx=drops[k].n;});
+		dom.content(db,(names.length?names.map(function(k){
+			return E('div',{'class':'qos-lv-bar'},[E('span',{},k),E('div',{},E('i',{'style':'width:'+(mx?Math.max(drops[k].n/mx*100,2):0)+'%;background:'+drops[k].color})),E('span',{},String(drops[k].n))]);
+		}):[emP(_('No CAKE tin statistics.'))]).concat(
+			lv.stats&&lv.stats.dns_cache?[E('p',{'class':'qos-lv-note'},_('DNS cache: %d hits, %d misses').format(lv.stats.dns_cache.hits||0,lv.stats.dns_cache.misses||0))]:[]));
+		$('qos-lv-dr-v').textContent=_('this window');
+	},
+
+	// One card: stacked areas for the tins, lines for the classes, against a round
+	// maximum, with a time axis, and a readout under the pointer.
+	liveChart:function(id,ser,vis,t1,stack,fmt){
+		var lv=this._lv,b=$('qos-lv-'+id+'-b'),W=300,H=100,w=lv.win*1000,
+			vals=vis.map(function(x){return ser.map(function(s){return Math.max(0,s.get(x)||0);});}),
+			tops=vals.map(function(a){return stack?a.reduce(function(p,q){return p+q;},0):Math.max.apply(null,a);}),
+			peak=Math.max.apply(null,tops.concat(0)),e=Math.pow(10,Math.floor(Math.log(peak||1)/Math.LN10)),mm=(peak||1)/e,
+			max=(mm<=1?1:mm<=2?2:mm<=5?5:10)*e,
+			svg=svgE('svg',{'viewBox':'0 0 '+W+' '+H,'preserveAspectRatio':'none','class':'qos-lv-svg','aria-hidden':'true'}),
+			low=vals.map(function(){return 0;}),
+			X=function(i){return ((vis[i].t-(t1-w))/w*W).toFixed(1);},
+			Y=function(n){return (H-n/max*H).toFixed(1);};
+		[0,.5,1].forEach(function(f){svg.appendChild(svgE('line',{'x1':0,'x2':W,'y1':Y(max*f),'y2':Y(max*f),'class':f?'qos-lv-gl':'qos-lv-bl'}));});
+		ser.forEach(function(s,j){
+			var el,d='',i,up;
+			if(stack){
+				up=low.map(function(l,k){return l+vals[k][j];});
+				for(i=0;i<vis.length;i++)d+=(i?'L':'M')+X(i)+' '+Y(up[i]);
+				for(i=vis.length-1;i>=0;i--)d+='L'+X(i)+' '+Y(low[i]);
+				el=svgE('path',{'d':d+'Z','class':'qos-lv-area'});
+				el.style.fill=s.color;
+				low=up;
+			}else{
+				for(i=0;i<vis.length;i++)d+=(i?' ':'')+X(i)+','+Y(vals[i][j]);
+				el=svgE('polyline',{'points':d,'class':'qos-lv-line','vector-effect':'non-scaling-stroke'});
+				el.style.stroke=s.color;
+			}
+			svg.appendChild(el);
+		});
+		b.qosMap={vis:vis,ser:ser,vals:vals,t1:t1,w:w,fmt:fmt};
+		dom.content(b,[E('div',{'class':'qos-lv-plot'},[svg,E('span',{'class':'qos-lv-ymax'},fmt(max)),E('div',{'class':'qos-lv-cur'}),E('div',{'class':'qos-lv-tip'})]),
+			E('div',{'class':'qos-lv-ax'},[E('span',{},lv.win<120?_('-%d s').format(lv.win):_('-%d min').format(lv.win/60)),E('span',{},_('now'))])]);
+		$('qos-lv-'+id+'-v').textContent=stack?fmt(tops[tops.length-1]):'';
+	},
+
+	liveHover:function(id,ev){
+		var b=$('qos-lv-'+id+'-b'),m=b&&b.qosMap,plot=b&&b.firstChild,cur,tip,r,f,at,k,i,best=0;
+		if(!m||!plot||!plot.querySelector)return;
+		cur=plot.querySelector('.qos-lv-cur');
+		tip=plot.querySelector('.qos-lv-tip');
+		if(!ev){cur.style.display=tip.style.display='none';return;}
+		r=plot.getBoundingClientRect();
+		f=Math.min(1,Math.max(0,(ev.clientX-r.left)/(r.width||1)));
+		at=m.t1-m.w+f*m.w;
+		for(i=1;i<m.vis.length;i++)if(Math.abs(m.vis[i].t-at)<Math.abs(m.vis[best].t-at))best=i;
+		k=(m.vis[best].t-(m.t1-m.w))/m.w;
+		cur.style.display=tip.style.display='block';
+		cur.style.left=(k*100)+'%';
+		tip.style.left=k<.6?(k*100+2)+'%':'auto';
+		tip.style.right=k<.6?'auto':((1-k)*100+2)+'%';
+		dom.content(tip,[E('b',{},_('-%d s').format(Math.round((m.t1-m.vis[best].t)/1000)))].concat(m.ser.map(function(s,j){
+			return E('div',{},[E('span',{'class':'qos-sw','style':'background:'+s.color}),s.name+' '+m.fmt(m.vals[best][j])]);
+		})));
 	},
 
 	// A new measure draws again from the last replies, with no new calls.
@@ -4732,6 +4955,242 @@ JSEOF
 @media (max-width: 700px) {
 	#qos-svc-sect .qos-two {
 		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* Live: framed cards like the Files table, tin colours from the class and tin charts. */
+#qos-lv .qos-lv-top {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: .75em;
+	margin: 0 0 var(--qos-gap);
+}
+
+#qos-lv .qos-lv-state {
+	display: inline-flex;
+	align-items: center;
+	gap: .5em;
+	margin-right: auto;
+}
+
+#qos-lv .qos-lv-state::before {
+	content: "";
+	width: .55em;
+	height: .55em;
+	border-radius: 50%;
+	background: var(--qos-c-green);
+	animation: qos-lv-pulse 1.6s ease-in-out infinite;
+}
+
+#qos-lv .qos-lv-state.off::before {
+	background: var(--qos-c-none);
+	animation: none;
+}
+
+@keyframes qos-lv-pulse {
+	50% {
+		opacity: .25;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	#qos-lv .qos-lv-state::before {
+		animation: none;
+	}
+}
+
+#qos-lv .qos-lv-leg {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .25em 1.25em;
+	margin: 0 0 var(--qos-gap);
+}
+
+#qos-lv .qos-lv-leg:empty,
+#qos-lv .qos-lv-kpi:empty {
+	display: none;
+}
+
+#qos-lv .qos-sw {
+	display: inline-block;
+	width: .7em;
+	height: .7em;
+	margin-right: .45em;
+	border-radius: 2px;
+	vertical-align: baseline;
+}
+
+#qos-lv .qos-lv-kpi {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: var(--qos-gap);
+	margin: 0 0 var(--qos-gap);
+}
+
+#qos-lv .qos-lv-kpi > div,
+#qos-lv .qos-lv-card {
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+	min-width: 0;
+}
+
+#qos-lv .qos-lv-kpi > div {
+	padding: var(--qos-pad);
+}
+
+#qos-lv .qos-lv-kpi b {
+	display: block;
+	font-size: 1.3em;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+
+#qos-lv .qos-lv-kpi span {
+	opacity: .7;
+	font-size: .9em;
+}
+
+#qos-lv .qos-lv-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--qos-gap);
+}
+
+#qos-lv .qos-lv-hd {
+	display: flex;
+	justify-content: space-between;
+	gap: .75em;
+	padding: var(--qos-pad);
+	background: var(--qos-hd);
+	border-bottom: 1px solid var(--qos-bd);
+	font-weight: 600;
+	border-radius: var(--qos-r) var(--qos-r) 0 0;
+}
+
+#qos-lv .qos-lv-hd span + span {
+	font-weight: normal;
+	font-variant-numeric: tabular-nums;
+	opacity: .75;
+}
+
+#qos-lv .qos-lv-bd {
+	padding: .6em .75em;
+}
+
+#qos-lv .qos-lv-plot {
+	position: relative;
+}
+
+#qos-lv .qos-lv-svg {
+	display: block;
+	width: 100%;
+	height: 9em;
+}
+
+#qos-lv .qos-lv-bl,
+#qos-lv .qos-lv-gl {
+	stroke: var(--qos-bd);
+	stroke-width: 1;
+	vector-effect: non-scaling-stroke;
+}
+
+#qos-lv .qos-lv-gl {
+	stroke-dasharray: 2 4;
+	stroke: var(--qos-ln);
+}
+
+#qos-lv .qos-lv-area {
+	fill-opacity: .8;
+}
+
+#qos-lv .qos-lv-line {
+	fill: none;
+	stroke-width: 2;
+	stroke-linejoin: round;
+}
+
+#qos-lv .qos-lv-ymax {
+	position: absolute;
+	top: 0;
+	left: 0;
+	font-size: .8em;
+	opacity: .6;
+	pointer-events: none;
+}
+
+#qos-lv .qos-lv-ax {
+	display: flex;
+	justify-content: space-between;
+	margin-top: .25em;
+	font-size: .8em;
+	opacity: .6;
+}
+
+#qos-lv .qos-lv-cur {
+	display: none;
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 0;
+	border-left: 1px dashed var(--qos-bd);
+	pointer-events: none;
+}
+
+#qos-lv .qos-lv-tip {
+	display: none;
+	position: absolute;
+	top: 1.2em;
+	padding: .3em .6em;
+	font-size: .85em;
+	line-height: 1.5;
+	white-space: nowrap;
+	background: var(--background-color-high, #fff);
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+	font-variant-numeric: tabular-nums;
+	pointer-events: none;
+}
+
+#qos-lv .qos-lv-bar {
+	display: grid;
+	grid-template-columns: 7em minmax(0, 1fr) 3em;
+	align-items: center;
+	gap: .6em;
+	margin: .4em 0;
+}
+
+#qos-lv .qos-lv-bar > div {
+	height: .6em;
+	border-radius: .3em;
+	background: var(--qos-hd);
+	overflow: hidden;
+}
+
+#qos-lv .qos-lv-bar i {
+	display: block;
+	height: 100%;
+}
+
+#qos-lv .qos-lv-bar span:last-child {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-lv .qos-lv-note {
+	margin: .6em 0 0;
+	opacity: .7;
+	font-size: .9em;
+}
+
+@media (max-width: 700px) {
+	#qos-lv .qos-lv-grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	#qos-lv .qos-lv-kpi {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
 
