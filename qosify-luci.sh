@@ -63,6 +63,9 @@ fail() {
 }
 
 install_deps() {
+	local had=""
+
+	command -v qosify >/dev/null 2>&1 && had=1
 	echo "[*] Installing qosify..."
 	if command -v apk >/dev/null 2>&1; then
 		apk update >/dev/null 2>&1
@@ -76,8 +79,8 @@ install_deps() {
 	if ! command -v qosify >/dev/null 2>&1; then
 		echo "[ERROR] qosify not found after install"; exit 1
 	fi
-	/etc/init.d/qosify enable 2>/dev/null
-	/etc/init.d/qosify start 2>/dev/null
+	# An update must not undo the app's Disable autostart.
+	[ -n "$had" ] || /etc/init.d/qosify enable 2>/dev/null
 	echo "[OK] qosify ready"
 }
 
@@ -5266,7 +5269,7 @@ install_all() {
 	install_status
 	install_keepd
 	save_installer
-	qosify_apply
+	/etc/init.d/qosify enabled && qosify_apply
 	restart_luci_services
 	logger -t qosify-luci "LuCI app installed v$VERSION"
 	echo "[OK] qosify LuCI app installed"

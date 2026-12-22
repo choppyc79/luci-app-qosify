@@ -93,7 +93,7 @@ apk and opkg do not install an older version, so after moving to `stable` you ke
 
 | Command | What it does |
 | --- | --- |
-| `install` | Install qosify if needed, the app and default configs, then restart services |
+| `install` | Install qosify if needed, the app and default configs, then restart services (qosify only when its autostart is on) |
 | `files` | Write the app files only — no packages, no restarts (for ImageBuilder) |
 | `reset` | Put both config files back to qosify defaults and restart qosify |
 | `uninstall` | Remove the app, qosify and both configs, plus the `clsact` and `ifb-dns` qosify leaves behind |
