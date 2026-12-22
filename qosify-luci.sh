@@ -1418,7 +1418,7 @@ function badge(kind,t){return E('span',{'class':kind?'label '+kind:'label'},tx(t
 function desc(t){return E('div',{'class':'cbi-value-description'},tx(t));}
 function sdesc(t){return E('div',{'class':'cbi-section-descr'},tx(t));}
 function kvRow(k,v,id){return E('tr',{'class':'tr'},[E('td',{'class':'td left','width':'33%'},tx(k)),E('td',{'class':'td left','id':id||null},tx(v))]);}
-function kvTable(rows,id){return E('table',{'class':'table','id':id||null},rows);}
+function kvTable(rows,id,cls){return E('table',{'class':cls?'table '+cls:'table','id':id||null},rows);}
 function emRow(t){return E('tr',{'class':'tr placeholder'},E('td',{'class':'td'},E('em',{},tx(t))));}
 function emP(t){return E('p',{},E('em',{},tx(t)));}
 function gridTable(head,rows,empty){
@@ -1584,15 +1584,56 @@ return view.extend({
 
 	tabOverview:function(ctx){
 		return E('div',{'id':'qos-ov'},[
-			E('div',{'class':'cbi-section','id':'qos-svc-sect'},this.buildSvcSect(ctx)),
+			E('div',{'class':'qos-top','id':'qos-svc-sect'},this.buildSvcSect(ctx)),
 			E('div',{'class':'cbi-section','id':'qos-qs-sect'},this.buildQsSect(ctx)),
 			E('div',{'class':'cbi-section','id':'qos-cfg-sect'},this.buildCfgSect(ctx)),
 			this.buildSvcActs(ctx)
 		]);
 	},
 
+	// Two boxes side by side, then a box per interface: the table rows of the old
+	// Service table, split so each box stays short. The boxes are theme sections.
 	buildSvcSect:function(ctx){
-		return [E('h3',{},_('Service')),this.renderSvcTable(ctx)];
+		var n=this.svcNodes(ctx),boxes=[E('div',{'class':'qos-two'},[
+			E('div',{'class':'cbi-section'},[E('h3',{},_('Service')),kvTable([
+				kvRow(_('Status'),n.run),
+				kvRow(_('Uptime'),n.up),
+				kvRow(_('Autostart'),n.auto)
+			],null,'qos-svc-tbl')]),
+			E('div',{'class':'cbi-section'},[E('h3',{},_('Rules')),kvTable([
+				kvRow(_('Active rule set'),this.ruleSetNode(ctx)),
+				kvRow(_('Shaping'),n.shaped),
+				kvRow(_('Init script'),n.init)
+			],null,'qos-svc-tbl')])
+		])];
+		return boxes.concat(this.ifaceBoxes(ctx));
+	},
+
+	// ubus call qosify status lists each interface and device with its ifname and
+	// whether ingress and egress are shaped; the rates come from the config, as
+	// qosify.init does: the direction's bandwidth, else bandwidth, else unlimited.
+	ifaceBoxes:function(ctx){
+		var out=[];
+		['interfaces','devices'].forEach(function(g){
+			var t=ctx.status&&ctx.status[g],k,e;
+			function sect(name){
+				return uci.sections('qosify',g==='devices'?'device':'interface').filter(function(x){return x.name===name&&!/^(1|on|true|yes|enabled)$/.test(x.disabled);})[0]||null;
+			}
+			function cell(l,v){return E('div',{'class':'qos-cell'},[E('span',{},l),E('b',{},tx(v))]);}
+			function dir(on,s,k2){return !on?_('no'):_('yes')+' - '+((s&&(s['bandwidth_'+k2]||s.bandwidth))||_('unlimited'));}
+			for(k in t){
+				e=t[k]||{};
+				var s=sect(k);
+				out.push(E('div',{'class':'cbi-section'},[E('h3',{},(g==='devices'?_('device %s'):_('interface %s')).format(k)),
+					E('div',{'class':'qos-wan'},[
+						cell(_('State'),badge(e.active?'success':'danger',e.active?_('active'):_('inactive'))),
+						cell(_('Device'),E('code',{},[e.ifname||'-'])),
+						cell(_('Ingress'),dir(e.ingress,s,'down')),
+						cell(_('Egress'),dir(e.egress,s,'up'))
+					])]));
+			}
+		});
+		return out;
 	},
 
 	buildCfgSect:function(ctx){
@@ -1824,34 +1865,10 @@ return view.extend({
 		return E('span',{},a.map(function(x,i){return [i?', ':'',E('code',{},[x])];}).reduce(function(m,x){return m.concat(x);},[]));
 	},
 
-	// Status, then the per-interface rows from ubus call qosify status, which cost
-	// no forks, then the init script.
-	renderSvcTable:function(ctx){
-		var n=this.svcNodes(ctx),rows=[
-			kvRow(_('Status'),n.run),
-			kvRow(_('Uptime'),n.up),
-			kvRow(_('Autostart'),n.auto),
-			kvRow(_('Shaping'),n.shaped),
-			kvRow(_('Active rule set'),this.ruleSetNode(ctx))
-		];
-		['interfaces','devices'].forEach(function(g){
-			var t=ctx.status&&ctx.status[g],k,e;
-			for(k in t){
-				e=t[k]||{};
-				rows.push(kvRow((g==='devices'?_('device %s'):_('interface %s')).format(k),[
-					badge(e.active?'success':'danger',e.active?_('active'):_('inactive')),' ',
-					_('device: %s, ingress: %s, egress: %s').format(e.ifname||'-',e.ingress?_('yes'):_('no'),e.egress?_('yes'):_('no'))]));
-			}
-		});
-		rows.push(kvRow(_('Init script'),n.init));
-		return kvTable(rows,'qos-svc-tbl');
-	},
-
-	// Rows follow the configured interfaces, so the table is swapped whole; it
-	// holds no input or focus.
+	// Rows follow the configured interfaces, so the boxes are swapped whole; they
+	// hold no input or focus.
 	updateSvcTable:function(ctx){
-		var t=$('qos-svc-tbl');
-		if(t)t.parentNode.replaceChild(this.renderSvcTable(ctx),t);
+		this.fillSect('qos-svc-sect',this.buildSvcSect(ctx));
 		this.svcButtons(ctx);
 	},
 
@@ -4301,8 +4318,67 @@ JSEOF
 }
 
 /* The label column is narrower than the markup's 33%, so a value sits by its label. */
-#qos-svc-tbl .td:first-child {
-	width: 12em;
+.qos-svc-tbl .td:first-child {
+	width: 10em;
+}
+
+/* Service and Rules side by side, one column on a phone; the interface box under
+   them spreads its four facts across the width. */
+#qos-svc-sect .qos-two {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(20em, 1fr));
+	gap: var(--qos-gap);
+}
+
+#qos-svc-sect .cbi-section {
+	margin-top: 0;
+	margin-bottom: var(--qos-gap);
+}
+
+#qos-svc-sect .qos-two .cbi-section {
+	margin-bottom: 0;
+}
+
+#qos-svc-sect .qos-two + .cbi-section {
+	margin-top: var(--qos-gap);
+}
+
+#qos-svc-sect .qos-wan {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(10em, 1fr));
+	gap: .75em 1.5em;
+	padding: var(--qos-pad);
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+}
+
+#qos-svc-sect .qos-cell > span {
+	display: block;
+	opacity: .7;
+	font-size: .9em;
+	margin-bottom: .2em;
+}
+
+#qos-svc-sect .qos-cell {
+	font-variant-numeric: tabular-nums;
+	min-width: 0;
+}
+
+/* Files: a fixed first column, status centred, the figures and dates right-aligned. */
+#qos-cfg-sect .table .th:first-child,
+#qos-cfg-sect .table .td:first-child {
+	width: 42%;
+}
+
+#qos-cfg-sect .table .th:nth-child(2),
+#qos-cfg-sect .table .td:nth-child(2) {
+	text-align: center;
+}
+
+#qos-cfg-sect .table .th:nth-child(n+3),
+#qos-cfg-sect .table .td:nth-child(n+3) {
+	text-align: right;
+	white-space: nowrap;
 }
 
 #qos-cfg-sect .table,
