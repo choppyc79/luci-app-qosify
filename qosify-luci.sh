@@ -1419,15 +1419,24 @@ var TCV=/^[A-Za-z0-9._ -]*$/;
 // The integer keys go through jshn's atoll(), which keeps only leading digits.
 var INTK=['timeout','prio_max_avg_pkt_len','bulk_trigger_pps','bulk_trigger_timeout'];
 function cfgLint(secs){
-	var w=[],cls=[],al=[],nc=0;
+	var w=[],cls=[],al=[],val=Object.create(null),nc=0;
 	secs.forEach(function(s){
 		if(s['.type']!=='class'&&s['.type']!=='alias')return;
 		nc++;
-		if(s['.name'])(s['.type']==='class'?cls:al).push(s['.name']);
+		if(!s['.name'])return;
+		// uci merges blocks of one name, and the last value wins.
+		if(val[s['.name']])nc--;
+		else (s['.type']==='class'?cls:al).push(s['.name']);
+		var v=val[s['.name']]=val[s['.name']]||{};
+		for(var k in s)if(s[k]!=='')v[k]=s[k];
 	});
 	// qosify.init sends class sections, then alias sections, in file order.
 	cls=cls.concat(al);
 	if(nc>CLASS_MAX)w.push({load:true,t:_('%d class and alias sections — qosify has %d class slots, so %s and the rules using them are dropped').format(nc,CLASS_MAX,cls.slice(CLASS_MAX).join(', ')||'-')});
+	// A class whose codepoint does not parse is freed and leaves its slot to the next one.
+	cls=cls.filter(function(c){
+		return ['ingress','egress'].every(function(k){var v=val[c][k]||val[c].value;return !v||dscpOk(v);});
+	}).slice(0,CLASS_MAX);
 	secs.forEach(function(s){
 		var t=s['.type'],n=s['.name']||t;
 		(s['.bad']||[]).forEach(function(k){w.push({hard:true,t:_('%s: "%s" is refused by uci or cannot be checked — use config, option or list, names of letters, digits and _ not shared by two section types, and one plain or fully quoted value with no backslash').format(n,k)});});
