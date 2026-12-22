@@ -2717,7 +2717,11 @@ return view.extend({
 			var e=validateRules(d);
 			if(e)throw new Error(e);
 			ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
-			return restoreConfig(name,d);
+			// The free slots can be out of date, and restore replaces a file of that name.
+			return listConfigs().then(function(index){
+				if(index.files.some(function(x){return x.name===name;}))throw new Error(_('%s already exists.').format(RULES_DIR+name));
+				return restoreConfig(name,d);
+			});
 		}).then(function(){
 			written=true;
 			return listConfigs();
