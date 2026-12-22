@@ -1601,6 +1601,12 @@ function fileMoved(el,st){
 	return el.dataset.mtime!==m||el.dataset.size!==z;
 }
 
+// Closes the progress dialog only while it is still the one shown: LuCI's login prompt,
+// or a dialog on the page opened meanwhile, may have replaced it.
+var busyBox=null;
+function busyModal(title,kids){busyBox=kids[0];return ui.showModal(title,kids);}
+function busyDone(){if(busyBox&&busyBox.isConnected)ui.hideModal();busyBox=null;}
+
 function confirmDialog(title,text,label,negative){
 	return new Promise(function(resolve){
 		var done=function(v){ui.hideModal();resolve(v);};
@@ -2451,7 +2457,7 @@ return view.extend({
 	useRuleFile:function(name){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Saving'),[E('p',{},_('Switching the active rule set and reloading qosify...'))]);
+		busyModal(_('Saving'),[E('p',{},_('Switching the active rule set and reloading qosify...'))]);
 		var written=false;
 		return self.activateRules(name).then(function(){
 			written=true;
@@ -2460,7 +2466,7 @@ return view.extend({
 			notify(_('%s is now the active rule set.').format(name),'info');
 		}).catch(function(e){
 			notify(written?_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e):_('Could not switch rule set: %s').format(e),'danger');
-		}).then(function(){return self.refreshOverview();}).finally(function(){ui.hideModal();self.unlock();});
+		}).then(function(){return self.refreshOverview();}).finally(function(){busyDone();self.unlock();});
 	},
 
 	// The default file is never deleted, so deleting the only active file falls back
@@ -2473,7 +2479,7 @@ return view.extend({
 			if(!go)return null;
 			var on=true,written=false;
 			self.lock();
-			ui.showModal(_('Deleting'),[E('p',{},[_('Deleting %s and reloading qosify...').format(name)])]);
+			busyModal(_('Deleting'),[E('p',{},[_('Deleting %s and reloading qosify...').format(name)])]);
 			// Read now: the Advanced tab is not polled, so the list on screen can be old.
 			return listConfigs().then(function(index){
 				var a=activeRuleNames(index);
@@ -2491,7 +2497,7 @@ return view.extend({
 				notify(_('%s deleted.').format(name),'info');
 			}).catch(function(e){
 				notify(written?_('%s was deleted, but qosify could not apply it: %s').format(name,e):_('Could not delete %s: %s').format(name,e),'danger');
-			}).then(function(){return self.refreshOverview();}).finally(function(){ui.hideModal();self.unlock();});
+			}).then(function(){return self.refreshOverview();}).finally(function(){busyDone();self.unlock();});
 		});
 	},
 
@@ -2568,7 +2574,7 @@ return view.extend({
 			_('Upload and apply'),true).then(function(go){
 			if(!go)return null;
 			self.lock();
-			ui.showModal(_('Uploading'),[E('p',{},_('Reading and validating files...'))]);
+			busyModal(_('Uploading'),[E('p',{},_('Reading and validating files...'))]);
 			var data={};
 			return Promise.all(items.map(function(it){
 				return readUpload(it[1]).then(function(d){
@@ -2587,7 +2593,7 @@ return view.extend({
 				notify(e.saved?e.message:_('Upload failed: %s').format(e),'danger');
 			}).then(function(){
 				return self.refreshAll();
-			}).finally(function(){ui.hideModal();self.unlock();self.stagedUi();});
+			}).finally(function(){busyDone();self.unlock();self.stagedUi();});
 		});
 	},
 
@@ -2687,7 +2693,7 @@ return view.extend({
 			_('Restore and apply'),true);
 		if(!go)return;
 		self.lock();
-		ui.showModal(_('Restoring'),[E('p',{},_('Writing files and reloading qosify...'))]);
+		busyModal(_('Restoring'),[E('p',{},_('Writing files and reloading qosify...'))]);
 		try{
 			var warns=await self.writeFiles(list);
 			notify((warns.applied?_('%s restored, qosify reloaded.'):_('%s restored.')).format(paths),'info');
@@ -2703,7 +2709,7 @@ return view.extend({
 			var act=activeRuleNames(self.ruleFiles);
 			if(skipped.length&&act&&!act.length)notify(_('No rules file in /etc/qosify is active. Use Make active to load one.'),'warning');
 		}
-		finally{ui.hideModal();self.unlock();}
+		finally{busyDone();self.unlock();}
 	},
 
 	freeSlots:function(){
@@ -2752,7 +2758,7 @@ return view.extend({
 	createRule:function(name,f){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Uploading'),[E('p',{},[_('Reading and validating %s...').format(f.name)])]);
+		busyModal(_('Uploading'),[E('p',{},[_('Reading and validating %s...').format(f.name)])]);
 		var warns=[],on=false,written=false;
 		return readUpload(f).then(function(d){
 			var e=validateRules(d);
@@ -2775,7 +2781,7 @@ return view.extend({
 			warns.forEach(function(t){notify(t,'warning');});
 		}).catch(function(e){
 			notify(written?_('%s was saved, but qosify could not apply it: %s').format(RULES_DIR+name,e):_('Upload failed: %s').format(e),'danger');
-		}).then(function(){return self.refreshAll();}).finally(function(){ui.hideModal();self.unlock();});
+		}).then(function(){return self.refreshAll();}).finally(function(){busyDone();self.unlock();});
 	},
 
 	downloadBlob:function(b,name){
@@ -3495,14 +3501,14 @@ return view.extend({
 	mapReload:function(){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Working'),[E('p',{},_('Re-reading the mapping files...'))]);
+		busyModal(_('Working'),[E('p',{},_('Re-reading the mapping files...'))]);
 		return callQosifyReload().then(function(){
 			notify(_('Mapping files reloaded.'),'info');
 			return self.refreshOverview();
 		}).catch(function(e){
 			notify(_('Reload failed: %s').format(e),'danger');
 		}).finally(function(){
-			ui.hideModal();
+			busyDone();
 			self.unlock();
 		});
 	},
@@ -3512,7 +3518,7 @@ return view.extend({
 	checkDevices:function(){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Working'),[E('p',{},_('Re-checking devices...'))]);
+		busyModal(_('Working'),[E('p',{},_('Re-checking devices...'))]);
 		return callQosifyCheckDevices().then(function(){
 			return new Promise(function(r){setTimeout(r,800);});
 		}).then(function(){
@@ -3521,7 +3527,7 @@ return view.extend({
 		}).catch(function(e){
 			notify(_('Device check failed: %s').format(e),'danger');
 		}).finally(function(){
-			ui.hideModal();
+			busyDone();
 			self.unlock();
 		});
 	},
@@ -3529,7 +3535,7 @@ return view.extend({
 	svcAction:function(action){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Working'),[E('p',{},_('Sending %s to qosify...').format(action))]);
+		busyModal(_('Working'),[E('p',{},_('Sending %s to qosify...').format(action))]);
 		var p=callRcInit('qosify',action);
 		if(action==='start'||action==='restart')
 			p=p.then(function(){return self.waitForRunning(4000);}).then(function(up){
@@ -3552,7 +3558,7 @@ return view.extend({
 		}).catch(function(e){
 			notify(_('Service action failed: %s').format(e),'danger');
 		}).finally(function(){
-			ui.hideModal();
+			busyDone();
 			self.unlock();
 		});
 	},
@@ -3612,7 +3618,7 @@ return view.extend({
 		}
 
 		self.lock();
-		ui.showModal(_('Saving'),[E('p',{},_('Saving settings and applying...'))]);
+		busyModal(_('Saving'),[E('p',{},_('Saving settings and applying...'))]);
 		var written=false;
 		return Promise.all([
 			readConfigText('qosify'),listConfigs().then(function(r){return r.config;}).catch(function(){return null;})
@@ -3635,9 +3641,9 @@ return view.extend({
 			// After the refresh, which looks up the queues of the device now configured.
 			return self.refreshAll().then(function(){
 				self.lintAll().forEach(function(t){notify(t,'warning');});
-			}).finally(function(){ui.hideModal();});
+			}).finally(busyDone);
 		}).catch(function(e){
-			ui.hideModal();
+			busyDone();
 			if(written){
 				notify(_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e),'danger');
 				return self.refreshAll();
@@ -3697,7 +3703,7 @@ return view.extend({
 				if(!go)return null;
 				var stopped=false,written=false;
 				self.lock();
-				ui.showModal(_('Saving'),[E('p',{},_('Stopping qosify and clearing the config...'))]);
+				busyModal(_('Saving'),[E('p',{},_('Stopping qosify and clearing the config...'))]);
 				// The file is emptied last: cleanup reads the device list from it.
 				return callRcInit('qosify','stop').then(function(){
 					return self.waitForStopped(4000);
@@ -3719,9 +3725,9 @@ return view.extend({
 					return reloadUci();
 				}).then(function(){
 					notify(stopped?_('Config cleared, qosify stopped.'):_('Config cleared.'),'info');
-					return self.refreshAll().finally(function(){ui.hideModal();});
+					return self.refreshAll().finally(busyDone);
 				}).catch(function(e){
-					ui.hideModal();
+					busyDone();
 					if(written){
 						notify(_('%s was cleared, but the page could not be refreshed: %s').format(UCI_PATH,e),'warning');
 						return self.refreshAll();
@@ -3737,7 +3743,7 @@ return view.extend({
 		var self=this,big=sizeError(data);
 		if(big){notify(_('Error: %s').format(big),'danger');return null;}
 		self.lock();
-		ui.showModal(_('Saving'),[E('p',{},_('Writing config and reloading qosify...'))]);
+		busyModal(_('Saving'),[E('p',{},_('Writing config and reloading qosify...'))]);
 		var written=false;
 		// The write goes first: uci revert fails while the file is missing or broken.
 		return restoreConfig('qosify',data).then(function(){
@@ -3755,9 +3761,9 @@ return view.extend({
 			// After the refresh, which looks up the queues of the device now configured.
 			return self.refreshAll().then(function(){
 				self.lintAll().forEach(function(t){notify(t,'warning');});
-			}).finally(function(){ui.hideModal();});
+			}).finally(busyDone);
 		}).catch(function(e){
-			ui.hideModal();
+			busyDone();
 			if(written){
 				ta.dataset.orig=data;
 				notify(_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e),'danger');
@@ -3919,7 +3925,7 @@ return view.extend({
 		var data=state.text,err=validateRules(data);
 		if(err){notify(_('Error: %s').format(err),'danger');return;}
 		var warnings=ruleWarn(data,this.getClasses().map(function(c){return c.name;}));
-		var path=RULES_DIR+name,written=false,modal=false;
+		var path=RULES_DIR+name,written=false;
 		var makeActive=!!(this.ruleControls&&this.ruleControls.active&&this.ruleControls.active.checked);
 		if(makeActive&&!rulePattern(name)){
 			notify(_('%s cannot be made the active rule set: use only letters, digits, space and . _ + - in the file name.').format(name),'danger');
@@ -3938,8 +3944,7 @@ return view.extend({
 					_('Overwrite'),true);
 				if(!overwrite)return;
 			}
-			ui.showModal(_('Saving'),[E('p',{},_('Writing rules and reloading qosify...'))]);
-			modal=true;
+			busyModal(_('Saving'),[E('p',{},_('Writing rules and reloading qosify...'))]);
 			var encoded=configData(data);
 			var result=await callFileWrite(name,encoded,onDisk.stamp);
 			if(result&&result.conflict)
@@ -3964,7 +3969,7 @@ return view.extend({
 				_('Could not save %s: %s').format(path,e),'danger');
 		}
 		finally{
-			if(modal)ui.hideModal();
+			busyDone();
 			state.saving=this.savingRule=false;
 			this.unlock();
 			this.renderRuleEditor(false);
@@ -4023,7 +4028,7 @@ return view.extend({
 	doReset:function(){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Resetting'),[E('p',{},_('Restoring defaults...'))]);
+		busyModal(_('Resetting'),[E('p',{},_('Restoring defaults...'))]);
 		var written=false;
 		return Promise.all([
 			fs.read('/usr/share/qosify-luci/qosify'),
@@ -4047,9 +4052,9 @@ return view.extend({
 			return self.applyService();
 		}).then(function(){
 			notify(_('Reset to defaults, applied.'),'info');
-			return self.refreshAll().finally(function(){ui.hideModal();});
+			return self.refreshAll().finally(busyDone);
 		}).catch(function(e){
-			ui.hideModal();
+			busyDone();
 			notify((written?_('Reset to defaults, but qosify could not apply it: %s'):_('Reset failed: %s')).format(e),'danger');
 			return self.refreshAll();
 		}).finally(function(){self.unlock();});
