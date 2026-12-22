@@ -251,7 +251,8 @@ qosify is stopped the tab is cleared rather than showing stale numbers.
     qosify once. Uploading `00-defaults.conf` on its own also makes it the only active file.
   - **Delete** removes an extra rules file. `00-defaults.conf` is the base set and cannot be deleted.
 - **Upload new rules file…** — adds a file in a free slot, `01` to `05`, saved as `NN-name.conf` so
-  it sorts after `00-defaults.conf`. It is not active until you use **Make active**.
+  it sorts after `00-defaults.conf`. It is not active until you use **Make active**, unless
+  `list defaults` still holds the shipped `/etc/qosify/*.conf`, which loads every file.
 - **Download all configs (.zip)** — `etc/config/qosify` and every regular `etc/qosify/*.conf` file,
   active or not, as the saved bytes. File access requires regular files with a single hard link in
   the standard root-owned directories. A filename containing a backslash produces a ZIP error
