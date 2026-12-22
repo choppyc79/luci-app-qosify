@@ -3,6 +3,48 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.45 — 2026-12-22
+
+- **Security**: The config check knows uci's short keywords (`o`, `l`, `c`), refuses a name shared by two section
+  types or text after a `;`, and is not misled by a later empty value, so an imported config can no longer slip a
+  shell command past it to qosify on 24.10 and 25.12.
+- **Security**: A rules file's name is always shown as text, and the plugin refuses a name with a line break in it.
+- **Security**: An interface or device name with markup in it is shown as text in the boxes on Overview and the
+  Status page. Since 3.2.41 it could run as script when an imported config held one.
+- **Security**: README and the ACL text say that write access to this app is close to root access on 24.10 and
+  25.12. The ACL allows only the six init script actions the app uses.
+- **Config**: A broken or missing `/etc/config/qosify` can be repaired from the app again: the file is written
+  before pending uci changes are dropped. A config uci cannot read is refused before it is saved and is no longer
+  shown as Valid. Quick Add refuses a name another section type already uses.
+- **Config**: New warnings for timeouts that can freeze qosify, for numbers it cuts short, for overhead values `tc`
+  refuses and for settings that mark nothing. Mode `diffserv` and timeout `-1` are no longer called wrong.
+- **Quick settings**: They save to the section the form shows, ask first when the file changed on disk, keep the
+  comments on the lines they write and no longer go blank when a call fails during a refresh.
+- **Rules**: A warning names `dns:` patterns with capital letters, which qosify drops on every second reload, and
+  rules with odd space characters. Quick Add writes such patterns in lower case. One failed poll no longer moves the
+  editor to another file.
+- **Rules**: Files up to 47 KB can be saved, uploaded and restored; larger ones get a clear message. Before, a save
+  failed from about 24 KB. A very large file no longer makes rpcd exit.
+- **Advanced**: A new rules file that the shipped `/etc/qosify/*.conf` loads is reported as active and qosify is
+  reloaded. Make active works while several files are loaded and refreshes the Config editor. Every action reads the
+  current file list first and says what was written when only the reload failed. Make active, Upload new rules file
+  and Delete no longer start a stopped qosify. Restore skips files it does not take instead of refusing the ZIP.
+- **Counters**: Port ranges over 7000 ports no longer drop qosify off ubus. Default TCP and UDP traffic is shown in
+  the tin it really uses, and multiqueue CAKE says why it has no tins.
+- **Service**: Stop also cleans a device the WAN has moved away from, which could break the router's DNS, and waits
+  long enough for a qosify that hangs. An action no longer closes LuCI's login prompt.
+- **Status page**: The card is not shown to a user without this app's permission or when qosify is not installed. It
+  says so when only rules files outside `/etc/qosify` are loaded. With two sections of the same name, it and
+  Overview show the rate of the one qosify uses.
+- **Overview, Advanced**: The config reads Unknown instead of Missing when the file list gets no answer.
+- **Themes**: Counters and Dynamic Entries are readable on a phone in Footstrap, Quick Add has labels in Material
+  at every width, and the editors leave room for their buttons in Material and Footstrap's sidebar layout.
+- **Package**: Removing the package no longer waits 30 seconds and its cleanup runs. Rules files are kept over a
+  sysupgrade. A direct SDK build gets the right version.
+- **Installer**: The browser loads the new page after an update on 24.10. `install` leaves a disabled qosify
+  disabled, `feed` replaces an old key and keeps it over a sysupgrade, `uninstall` stops when qosify could not be
+  removed and says what is left, and `migrate` repairs a package installed over a script install.
+
 ## v3.2.44 — 2026-12-22
 
 - **Overview**: The boxes are a 2 x 2 grid, Service and Rules on top, the interface and a new **Counters**
