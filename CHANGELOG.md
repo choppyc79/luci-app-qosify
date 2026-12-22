@@ -3,6 +3,15 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.47 — 2026-12-22
+
+- **Overview**: Every box has its title in a shaded bar inside the frame. Quick settings and its Save & Apply are one
+  box, and the service buttons close the Files box. Rules files is a pill, amber when some files are not loaded.
+- **Status page**: The qosify card has the same boxes, rows and pills as the Overview tab. The Open qosify link and the
+  Service row that repeated Status are gone.
+- **Layout**: Upload and Delete on Advanced stay in reach on a tablet, and Remove in Dynamic Entries is no longer cut
+  off. Stacked labels, the Files columns and the syntax help line up in Footstrap and Material.
+
 ## v3.2.46 — 2026-12-22
 
 - **Live**: A new tab after Counters draws, while it is open, the upload and download rate per CAKE tin, the
