@@ -3,6 +3,14 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.51 — 2026-12-22
+
+- **Live**: Share by tin and class has a block per tin in a fixed place, with its three busiest classes. The rest open
+  with +N more, so eight tins with many classes fit.
+- **Counters**: The Measure select is gone, as the tables show packets and bytes. The share headings say what they go
+  by: bytes, or packets where qosify counts no bytes.
+- **Status**: The output no longer flashes on each refresh, and a text selection stays.
+
 ## v3.2.50 — 2026-12-22
 
 - **Live**: A new Share by tin and class box shows each class's part of the packets as a bar under its tin. Classes
