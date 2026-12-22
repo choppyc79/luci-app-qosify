@@ -1319,6 +1319,8 @@ function setOpts(txt,type,name,idx,kv){
 		if(secs[i].type!==type)continue;
 		if(name?secs[i].name===name:n++===idx){s=secs[i];break;}
 	}
+	// uci merges blocks of one name and the last one wins, so editing the first has no effect.
+	if(name&&secs.filter(function(x){return x.type===type&&x.name===name;}).length>1)throw new Error(_('%s is in the file more than once — edit %s directly').format(name,UCI_PATH));
 	if(!s){
 		var blk=["config "+type+(name?" '"+name+"'":'')];
 		for(k in kv)if(kv[k]!=null)blk.push("\toption "+k+" '"+qv(kv[k])+"'");
