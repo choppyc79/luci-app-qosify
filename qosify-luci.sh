@@ -190,11 +190,12 @@ command -v flock >/dev/null && { flock -n 9 || exit 0; }
 
 # Mirrors interface_ifb_name() in qosify: "ifb-<dev>" while strlen(dev) + 4 is
 # below IFNAMSIZ, else "ifb-" + the first two and last nine characters of dev
-# (21cc618). Older builds read before the name for long devices, so their ifb
-# cannot be derived and simply is not found here.
+# (21cc618). Before that a 64-bit build used only the first two characters for
+# names of 12 to 14; a 15-character or 32-bit name holds stray bytes and is not
+# found here.
 ifb_name() {
 	[ "${#1}" -lt 12 ] && echo "ifb-$1" ||
-		echo "ifb-$(printf %.2s "$1")${1#"${1%?????????}"}"
+		echo "ifb-$(printf %.2s "$1")${1#"${1%?????????}"} ifb-$(printf %.2s "$1")"
 }
 
 qosify_filter() {
@@ -229,11 +230,11 @@ clear_dev() {
 
 	# An ifb outlives its parent, so this is not gated on $dev still existing.
 	# That only helps a `config device`, whose name survives the netdev.
-	ifb="$(ifb_name "$dev")" || return 0
-	[ -e "/sys/class/net/$ifb" ] || return 0
-
-	ip link set "$ifb" down 2>/dev/null
-	ip link del "$ifb" 2>/dev/null
+	for ifb in $(ifb_name "$dev"); do
+		[ -e "/sys/class/net/$ifb" ] || continue
+		ip link set "$ifb" down 2>/dev/null
+		ip link del "$ifb" 2>/dev/null
+	done
 }
 
 # add_interface() in qosify.init returns before reading anything else when
