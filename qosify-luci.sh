@@ -3151,8 +3151,8 @@ return view.extend({
 	},
 
 	// Live: rates from successive reads of the CAKE tin counters (qosify-status)
-	// and get_stats, drawn while the tab is open. Nothing is kept once the page
-	// closes, and the graphs start empty each time the tab opens. A rate needs two
+	// and get_stats, drawn while the tab is open. The readings are kept in the page
+	// between tab switches and go when it is reloaded. A rate needs two
 	// reads, so the first one only sets the baseline. Without write access there is
 	// no qosify-status, so only the class graph and the DNS cache are drawn.
 	tabLive:function(){
