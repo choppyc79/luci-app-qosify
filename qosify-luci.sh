@@ -2662,6 +2662,7 @@ return view.extend({
 		var go=await confirmDialog(_('Restore from .zip'),
 			_('From %s: %s.').format(f.name,paths)+' '+
 			_('These files on the router are replaced and qosify is reloaded. Other rules files are kept. Download a copy first if you need one.')+
+			(skipped.length?' '+_('Left out of the restore: %s').format(skipped.join(', '))+'.':'')+
 			(dirty?' '+_('Unsaved changes to a file in the Rules editor are discarded.'):''),
 			_('Restore and apply'),true);
 		if(!go)return;
@@ -2676,7 +2677,12 @@ return view.extend({
 		catch(e){
 			notify(e.saved?e.message:_('Restore failed: %s').format(e.message||e),'danger');
 		}
-		try{await self.refreshAll();}
+		try{
+			await self.refreshAll();
+			// The restored config can name a rules file that was left out.
+			var act=activeRuleNames(self.ruleFiles);
+			if(skipped.length&&act&&!act.length)notify(_('No rules file in /etc/qosify is active. Use Make active to load one.'),'warning');
+		}
 		finally{ui.hideModal();self.unlock();}
 	},
 
