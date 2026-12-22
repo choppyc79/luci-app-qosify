@@ -5292,6 +5292,12 @@ uninstall_all() {
 	fi
 	rm -f "$UCI_CONFIG" "$DEFAULTS_FILE"
 	rmdir "$CONFIG_DIR" 2>/dev/null
+	[ ! -d "$CONFIG_DIR" ] || echo "[*] Your other rules files are still in $CONFIG_DIR"
+	[ ! -f "$APK_FEEDS" ] || sed -i "\#$FEED_URL/#d" "$APK_FEEDS"
+	[ ! -f "$OPKG_FEEDS" ] || sed -i "\#$FEED_URL/#d" "$OPKG_FEEDS"
+	[ ! -f /etc/sysupgrade.conf ] || sed -i '\#^/etc/apk/keys/qosify-feed-apk.pem$#d' /etc/sysupgrade.conf
+	# opkg-key names a key after its fingerprint.
+	rm -f /etc/apk/keys/qosify-feed-apk.pem /etc/opkg/keys/2cb477ff2de83b1e
 	rm -rf "$VIEW_DIR" "$TPL_DIR"
 	rm -f "$STATUS_DIR/75_qosify.js"
 	rm -f "$MENU_DIR/luci-app-qosify.json"

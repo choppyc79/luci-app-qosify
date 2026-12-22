@@ -86,6 +86,11 @@ in `/etc/apk/repositories.d/customfeeds.list` on apk or `/etc/opkg/customfeeds.c
 run `apk update && apk add -u luci-app-qosify@qosify` or `opkg update && opkg upgrade luci-app-qosify`.
 **System → Software → Configure apk…** (or **Configure opkg…**) in LuCI edits the same file.
 
+To stop using the feed, delete its line from that file and its key: `/etc/apk/keys/qosify-feed-apk.pem`
+on apk (and the line for it in `/etc/sysupgrade.conf`) or `/etc/opkg/keys/2cb477ff2de83b1e` on opkg.
+On apk, run `apk add luci-app-qosify` first to drop the `@qosify` tag, or `apk del luci-app-qosify` to
+remove the app. With the tag still set and the feed line gone, apk refuses every install and upgrade.
+
 apk and opkg do not install an older version, so after moving to `stable` you keep the newer
 `testing` build until `stable` reaches the same version or a later one.
 
@@ -96,7 +101,7 @@ apk and opkg do not install an older version, so after moving to `stable` you ke
 | `install` | Install qosify if needed, the app and default configs, then restart services (qosify only when its autostart is on) |
 | `files` | Write the app files only — no packages, no restarts (for ImageBuilder) |
 | `reset` | Put both config files back to qosify defaults and restart qosify |
-| `uninstall` | Remove the app, qosify and both configs, plus the `clsact` and `ifb-dns` qosify leaves behind |
+| `uninstall` | Remove the app, qosify, both configs and the early-access feed, plus the `clsact` and `ifb-dns` qosify leaves behind; other rules files stay in `/etc/qosify` |
 | `migrate` | Switch to the `luci-app-qosify` package, keeping both config files; restores the script install if the package is not available. If the package was added over a script install, clear what the script left |
 | `feed stable` or `feed testing` | Use that early-access feed (one feed line, key added) and install or upgrade the package from it |
 
