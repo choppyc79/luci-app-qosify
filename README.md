@@ -177,7 +177,8 @@ codepoint in `dscp_default_tcp` or `dscp_default_udp` (only a class name there m
 keys included, may hold only letters, digits, spaces, dots, underscores and hyphens; anything else
 blocks the save. So does a file `uci` cannot read, such as one with a mistyped keyword, a hyphen in
 a section name, or one name used by two section types. If the file changed on disk since the page
-loaded, you are asked before it is overwritten.
+loaded, you are asked before it is overwritten. An empty config is never saved, as it would stop all
+shaping. **Revert** drops your edits and loads the file from the router again; qosify is not touched.
 
 **Quick Add** builds `defaults`, `class`, `alias`, `interface` and `device` sections from
 dropdowns, with each option explained underneath. **Reference** lists your classes, the DSCP
@@ -194,7 +195,8 @@ Switching files and refreshing the page status preserve each file's draft during
 session. **Save & Apply** checks the selected file for changes on disk. A file that is not the
 active rule set can be edited and shows a warning. **Make this the active rule set on Save & Apply**
 is ticked by default, so saving switches qosify to that file; untick it to save without switching,
-which leaves the running qosify alone.
+which leaves the running qosify alone. **Revert** drops your edits to the selected file, and saving a
+file without any rules asks first.
 
 **Quick Add** builds one rule at a time for any match qosify supports: TCP/UDP ports and ranges,
 IPv4/IPv6 addresses, `dns:` patterns and regex, `dns_c:` and `dns_q:` (qosify loads both like

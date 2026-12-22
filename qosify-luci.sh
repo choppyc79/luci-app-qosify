@@ -2249,7 +2249,7 @@ return view.extend({
 		],false));
 		section.appendChild(qa);
 		section.addEventListener('toggle',function(){self.fitEditor();},true);
-		section.appendChild(this.editorSect('qos-config-ta',UCI_PATH,[_('Config editor'),E('code',{},UCI_PATH)],ctx.cfgRaw,ctx.cfgStat,function(){return self.clearCfg();},function(){return self.saveConfig();},{'class':'qos-frame','id':'qos-cf-ed'}));
+		section.appendChild(this.editorSect('qos-config-ta',UCI_PATH,[_('Config editor'),E('code',{},UCI_PATH)],ctx.cfgRaw,ctx.cfgStat,function(){return self.revertCfg();},function(){return self.saveConfig();},{'class':'qos-frame','id':'qos-cf-ed'}));
 		return section;
 	},
 
@@ -2368,15 +2368,16 @@ return view.extend({
 		});
 	},
 
-	editorSect:function(id,label,title,text,st,clear,save,attrs){
+	editorSect:function(id,label,title,text,st,revert,save,attrs){
 		// As text, not innerHTML, which decodes &amp; and the like in the file.
 		var ta=E('textarea',{'id':id,'class':'cbi-input-textarea','style':'width:100%','rows':28,'spellcheck':'false','wrap':'off','aria-label':label},[text||'']);
 		ta.dataset.orig=text||'';
 		stampFile(ta,st);
+		ta.addEventListener('input',this.syncRevert.bind(this));
 		return sect(title,[
 			ta,
 			E('div',{'class':'cbi-page-actions'},[
-				E('button',{'class':'cbi-button','click':clear},_('Clear')),' ',
+				E('button',{'class':'cbi-button','id':id+'-rv','disabled':'','click':revert},_('Revert')),' ',
 				E('button',{'class':'cbi-button cbi-button-apply','click':save},_('Save & Apply'))
 			])
 		],attrs);
@@ -2418,7 +2419,7 @@ return view.extend({
 		select.value=this.ruleName;
 		select.disabled=!this.ruleFiles||!this.ruleFiles.files.length;
 		var editor=this.editorSect('qos-rules-ta',_('Rules editor'),_('Rules editor'),'',null,
-			function(){return self.clearRules();},function(){return self.saveRules();},{'class':'qos-frame','id':'qos-ru-ed'});
+			function(){return self.revertRules();},function(){return self.saveRules();},{'class':'qos-frame','id':'qos-ru-ed'});
 		var controls={select:select,info:E('div',{'id':'qos-rule-info','aria-live':'polite'}),
 			text:editor.querySelector('textarea'),buttons:Array.from(editor.querySelectorAll('button'))};
 		controls.buttons.push(section.querySelector('#qos-rule-add'));
@@ -4088,7 +4089,10 @@ return view.extend({
 		var ta=$('qos-config-ta');
 		if(!ta)return;
 		var data=ta.value.replace(/\r\n/g,'\n');
-		if(data.length===0)return self.clearConfig(ta);
+		// An empty config stops all shaping, and an editor that never loaded is empty too.
+		if(!data.trim()){
+			notify(_('The config is empty, so nothing was saved. To stop shaping, use Stop or untick QoS Enabled on Overview; Reset on Advanced brings back the defaults.'),'danger');return;
+		}
 		if(!HAS_CFG.test(data)){
 			notify(_('Error: No valid config stanzas found.'),'danger');return;
 		}
@@ -4101,62 +4105,6 @@ return view.extend({
 			if(!go)return null;
 			return self.writeConfig(ta,data);
 		}).finally(function(){self._saving=false;});
-	},
-
-	// Truncating the file gets the file-changed check every other write gets, plus
-	// one of its own: when gatherCtx()'s read fails the editor is left empty but
-	// still carries the size and mtime it found on disk, so fileMoved() sees
-	// nothing wrong and confirmFresh() would wave a wipe through. dataset.orig is
-	// what separates "the user emptied it" from "it never loaded".
-	clearConfig:function(ta){
-		var self=this;
-		return listConfigs().then(function(r){return r.config;}).catch(function(){return null;}).then(function(st){
-			if(st&&st.size>0&&!(ta.dataset.orig||'').length){
-				notify(_('%s is %d bytes on disk but was never loaded into the editor — refusing to truncate it. Reload the page first.').format(UCI_PATH,st.size),'danger');
-				return null;
-			}
-			return self.confirmFresh(ta,UCI_PATH).then(function(go){
-				if(!go)return null;
-				return confirmDialog(_('Clear configuration'),
-					_('An empty %s stops all shaping. Continue?').format(UCI_PATH),_('Write empty file'),true);
-			}).then(function(go){
-				if(!go)return null;
-				var stopped=false,written=false;
-				self.lock();
-				busyModal(_('Saving'),[E('p',{},_('Stopping qosify and clearing the config...'))]);
-				// The file is emptied last: cleanup reads the device list from it.
-				return callRcInit('qosify','stop').then(function(){
-					return self.waitForStopped(7000);
-				}).then(function(down){
-					// cleanup deletes the root and clsact qdiscs and the ifb devices, so
-					// it only runs once the daemon is confirmed down -- the same guard
-					// svcAction() applies to a plain stop.
-					stopped=down;
-					if(down==null){notify(_('rpcd is not answering for qosify, so the service state is unknown.'),'warning');return null;}
-					if(!down){notify(_('qosify is still running — leaving the qdiscs alone'),'warning');return null;}
-					return L.resolveDefault(fs.exec('/usr/share/qosify-luci/cleanup',[]),null);
-				}).then(function(){
-					return restoreConfig('qosify','');
-				}).then(function(){
-					written=true;
-					ta.dataset.orig='';
-					return callUciRevert('qosify');
-				}).then(function(){
-					return reloadUci();
-				}).then(function(){
-					notify(stopped?_('Config cleared, qosify stopped.'):_('Config cleared.'),'info');
-					return self.refreshAll('cfg').finally(busyDone);
-				}).catch(function(e){
-					busyDone();
-					if(written){
-						notify(_('%s was cleared, but the page could not be refreshed: %s').format(UCI_PATH,e),'warning');
-						return self.refreshAll('cfg');
-					}
-					notify((stopped?_('qosify was stopped, but the config was not cleared: %s'):_('Save failed: %s')).format(e),'danger');
-					return self.refreshOverview();
-				}).finally(function(){self.unlock();});
-			});
-		});
 	},
 
 	writeConfig:function(ta,data){
@@ -4306,8 +4254,9 @@ return view.extend({
 		if(replaceText)controls.text.value=state?state.text:'';
 		var editable=this.editableRule();
 		controls.text.readOnly=!editable;
-		// Save, Clear and Quick Add share the editor's read/error state.
+		// Revert, Save and Quick Add share the editor's read/error state.
 		controls.buttons.forEach(function(button){button.disabled=!editable;});
+		controls.buttons[0].disabled=!editable||editable.text===editable.original;
 		if(this.savingRule)controls.buttons[1].disabled=true;
 		if(!this.ruleFiles)notes.push(sdesc(_('The rules file list could not be read.')));
 		else if(!name)notes.push(sdesc(_('No rules files found in /etc/qosify.')));
@@ -4357,6 +4306,9 @@ return view.extend({
 			notify(_('%s cannot be made the active rule set: use only letters, digits, space and . _ + - in the file name.').format(name),'danger');
 			return;
 		}
+		if(!/^\s*[^#\s]/m.test(data)&&!await confirmDialog(_('No rules in this file'),
+			_('%s holds no rules, so with it active qosify treats all traffic as the default class. Save it anyway?').format(name),_('Save & Apply'),true))return;
+		if(this.savingRule||this.editableRule()!==state)return;
 		this.savingRule=state.saving=true;
 		this.renderRuleEditor(false);
 		this.lock();
@@ -4430,19 +4382,30 @@ return view.extend({
 		finally{await this.reloadEditor('qos-config-ta',UCI_PATH,old);}
 	},
 
-	clearCfg:function(){
-		return confirmDialog(_('Clear editor'),_('Empty the config editor? Nothing is written until you click Save & Apply.'),_('Clear')).then(function(go){
+	// Revert is live only while the config editor differs from the file it loaded;
+	// renderRuleEditor() does the same for the rules editor.
+	syncRevert:function(){
+		var ta=$('qos-config-ta'),b=$('qos-config-ta-rv');
+		if(ta&&b)b.disabled=this.readonly||ta.value===(ta.dataset.orig||'').replace(/\r\n?/g,'\n');
+	},
+
+	// Drops the edits and loads the file from the router again; nothing is written.
+	revertCfg:function(){
+		var self=this;
+		return confirmDialog(_('Revert changes'),_('Discard the unsaved changes to %s?').format(UCI_PATH),_('Revert'),true).then(function(go){
 			var ta=$('qos-config-ta');
-			if(go&&ta)ta.value='';
+			if(!go||!ta)return;
+			ta.value=ta.dataset.orig||'';
+			return self.reloadEditor('qos-config-ta',UCI_PATH,true);
 		});
 	},
-	clearRules:function(){
+	revertRules:function(){
 		var self=this,name=self.ruleName,state=self.editableRule();
 		if(!state)return;
-		return confirmDialog(_('Clear editor'),_('Empty the rules editor? Nothing is written until you click Save & Apply.'),_('Clear')).then(function(go){
-			if(!go)return;
-			state.text='';
-			if(self.ruleName===name)self.renderRuleEditor(true);
+		return confirmDialog(_('Revert changes'),_('Discard the unsaved changes to %s?').format(RULES_DIR+name),_('Revert'),true).then(function(go){
+			if(!go||state.saving)return;
+			state.text=state.original;
+			return self.loadRule(name);
 		});
 	},
 
@@ -4575,6 +4538,7 @@ return view.extend({
 		}
 		var cv=ta.value.replace(/\s+$/,'');
 		ta.value=cv+(cv?'\n\n':'')+s+'\n';
+		this.syncRevert();
 		if(nm)nmEl.value='';
 		for(i=0;i<els.length;i++){
 			if(els[i].tagName==='SELECT')els[i].selectedIndex=0;
@@ -4730,7 +4694,7 @@ return view.extend({
 			el.value=disk;
 			el.dataset.orig=disk;
 			stampFile(el,r[1]);
-		});
+		}).finally(function(){self.syncRevert();});
 	}
 });
 JSEOF
