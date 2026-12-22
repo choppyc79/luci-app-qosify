@@ -2373,8 +2373,8 @@ return view.extend({
 				['<ipv6addr>',_('IPv6 address, e.g. ff01::1')],
 				['dns:<pattern>',_('fnmatch() pattern supporting * and ? as wildcard characters')],
 				['dns:/<regex>',_('POSIX.2 extended regular expression for matching hostnames. Only works if dns lookups are passed to qosify via the add_dns_host ubus call.')],
-				['dns_c:...',_('Like dns:... but only matches cname entries')],
-				['dns_q:...',_('Like dns:... but for the queried name (accepted by qosify, but not in its README)')],
+				['dns_c:...',_('Meant to match cname entries only; qosify up to 143d71d loads it like dns:...')],
+				['dns_q:...',_('Same as dns:... (accepted by qosify, but not in its README)')],
 				['+<dscp>',_('Only override the DSCP value if it is zero')]
 			]),
 			this.classRef('qos-cls-ru')])
