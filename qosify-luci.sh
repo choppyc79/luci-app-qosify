@@ -1794,8 +1794,8 @@ return view.extend({
 	tabOverview:function(ctx){
 		return E('div',{'id':'qos-ov'},[
 			E('div',{'class':'qos-top','id':'qos-svc-sect'},this.buildSvcSect(ctx)),
-			E('div',{'class':'cbi-section','id':'qos-qs-sect'},this.buildQsSect(ctx)),
-			E('div',{'class':'cbi-section','id':'qos-cfg-sect'},this.buildCfgSect(ctx)),
+			E('div',{'class':'cbi-section qos-frame','id':'qos-qs-sect'},this.buildQsSect(ctx)),
+			E('div',{'class':'cbi-section qos-frame','id':'qos-cfg-sect'},this.buildCfgSect(ctx)),
 			this.buildSvcActs(ctx)
 		]);
 	},
@@ -1808,7 +1808,7 @@ return view.extend({
 			nl=files&&!files.some(function(f){return f.loaded==null;})?files.filter(function(f){return f.loaded;}).length:null,
 			st=ctx.stats,mapN=st&&st.ebpf_map_entries!=null?Number(st.ebpf_map_entries).toLocaleString():'-';
 		function box(title,rows,extra){
-			return E('div',{'class':'cbi-section'},[E('h3',{},title),kvTable(rows,null,'qos-svc-tbl')].concat(extra||[]));
+			return E('div',{'class':'cbi-section qos-frame'},[E('h3',{},title),kvTable(rows,null,'qos-svc-tbl')].concat(extra||[]));
 		}
 		return [E('div',{'class':'qos-two'},[
 			box(_('Service'),[
@@ -1843,7 +1843,7 @@ return view.extend({
 			for(k in t){
 				e=t[k]||{};
 				var s=sect(k);
-				out.push(E('div',{'class':'cbi-section'},[E('h3',{},tx((g==='devices'?_('device %s'):_('interface %s')).format(k))),
+				out.push(E('div',{'class':'cbi-section qos-frame'},[E('h3',{},tx((g==='devices'?_('device %s'):_('interface %s')).format(k))),
 					kvTable([
 						kvRow(_('State'),badge(e.active?'success':'danger',e.active?_('active'):_('inactive'))),
 						kvRow(_('Device'),E('code',{},[e.ifname||'-'])),
@@ -1866,7 +1866,7 @@ return view.extend({
 		for(k in cls)if(cls[k]&&cls[k].packets!=null){rows.push([k,Number(cls[k].packets)||0]);total+=Number(cls[k].packets)||0;}
 		rows.sort(function(a,b){return b[1]-a[1]||(a[0]<b[0]?-1:1);});
 		if(st&&st.dns_cache)note=E('p',{'class':'qos-cn-note'},_('DNS cache: %d hits, %d misses').format(st.dns_cache.hits||0,st.dns_cache.misses||0));
-		return E('div',{'class':'cbi-section qos-cnt'},[E('h3',{},_('Counters')),
+		return E('div',{'class':'cbi-section qos-frame qos-cnt'},[E('h3',{},_('Counters')),
 			gridTable([_('Class'),_('Packets'),_('Share')],rows.slice(0,4).map(function(r){
 				return [[r[0]],r[1].toLocaleString(),total?Math.round(r[1]*100/total)+'%':'-'];
 			}),st?_('No counters yet'):ctx.running===false?_('qosify is not running'):_('get_stats did not answer'))].concat(note?[note]:[]));
@@ -4929,15 +4929,51 @@ JSEOF
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: var(--qos-gap);
+	margin-bottom: var(--qos-gap);
 }
 
-#qos-svc-sect .qos-two > .cbi-section {
+/* A framed box: one border, the title in a shaded bar, and tables, notes and
+   buttons inside it with no frame of their own. The first row under the bar
+   draws no line, as the bar has one. */
+#qos-app .cbi-section.qos-frame {
+	min-width: 0;
+	margin: 0 0 var(--qos-gap);
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+	box-shadow: none;
+}
+
+/* The grid spaces these itself. */
+#qos-app .qos-two > .cbi-section.qos-frame {
 	margin: 0;
 }
 
-/* Each box is framed like the Files table; its first row draws no line of its own. */
-#qos-svc-sect .qos-svc-tbl .tr:first-child .td {
+#qos-app .qos-frame > h3 {
+	margin: 0;
+	padding: var(--qos-pad);
+	border-bottom: 1px solid var(--qos-ln);
+	background: var(--qos-hd);
+	font-size: 1em;
+	font-weight: 600;
+	line-height: 1.6;
+}
+
+#qos-app .qos-frame > .table {
+	border: 0;
+	border-radius: 0;
+}
+
+#qos-app .qos-frame > .table .tr:first-child > .td {
 	border-top: 0;
+}
+
+#qos-app .qos-frame > p,
+#qos-app .qos-frame > .cbi-value-description {
+	margin: 0;
+	padding: var(--qos-pad);
+	border-top: 1px solid var(--qos-ln);
 }
 
 #qos-svc-sect .qos-cnt .table .th:nth-child(n+2),
@@ -5265,23 +5301,36 @@ JSEOF
 	padding-bottom: .6em;
 }
 
-/* Save & Apply is a slim footer under a rule, as the tab panes share one height
-   it stays in the same place on every tab. */
-#qos-app #qos-qs-sect > .cbi-page-actions {
+/* Save & Apply is the box's footer; as the tab panes share one height it stays
+   in the same place on every tab. */
+#qos-app #qos-qs-sect > .cbi-page-actions,
+#qos-app #qos-svc-btns {
 	display: flex;
 	justify-content: flex-end;
-	margin: 0 0 var(--qos-gap);
-	padding: var(--qos-gap) .75em;
-	border: 1px solid var(--qos-bd);
-	border-radius: 0 0 var(--qos-r) var(--qos-r);
+	margin: 0;
+	padding: .6em .75em;
+	border: 0;
+	border-top: 1px solid var(--qos-ln);
 	background: var(--qos-hd);
 }
 
-/* The panes hang from the tab bar's line and the footer closes the box. */
-#qos-qs-sect .qs-panes {
-	border: 1px solid var(--qos-bd);
-	border-top: 0;
+/* The service buttons close the Files box. They sit outside it, as the box is
+   refilled on every tick, so the two borders are joined here. */
+#qos-app #qos-cfg-sect {
+	margin-bottom: 0;
 	border-bottom: 0;
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
+#qos-app #qos-svc-btns {
+	border: 1px solid var(--qos-bd);
+	border-top-color: var(--qos-ln);
+	border-radius: 0 0 var(--qos-r) var(--qos-r);
+}
+
+#qos-qs-sect .cbi-tabmenu {
+	margin: .6em .75em 0;
 }
 
 /* Reference panels inside a section. */
@@ -5731,12 +5780,8 @@ JSEOF
 	overflow-y: auto;
 }
 
-/* Quick settings: unboxed, with a line between the rows, a 33% label column in
-   the theme's normal weight and each hint under its control. */
-/* Clear of the boxes above, which end without a bar of their own. */
-#qos-qs-sect {
-	margin-top: 2em;
-}
+/* Quick settings: a line between the rows, a 33% label column in the theme's
+   normal weight and each hint under its control. */
 
 /* Every row is as deep as one holding an input box, checkbox rows included, and
    the box fits its rows, with no blank space under the last one. */
