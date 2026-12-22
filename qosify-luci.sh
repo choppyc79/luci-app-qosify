@@ -1095,7 +1095,7 @@ function rulePattern(name){
 // there is none. qosify.init reads `defaults` from each section with config_get, so
 // an `option defaults` line and quoted names (config 'defaults', list 'defaults')
 // count as well; they are all replaced by one `list defaults` line.
-var DEF_SEC=/^\s*config\s+(['"]?)defaults\1(\s|$)/,DEF_OPT=/^\s*(list|option)\s+(['"]?)defaults\2(\s|$)/;
+var DEF_SEC=/^\s*config\s+(['"]?)defaults\1(\s|[#;]|$)/,DEF_OPT=/^\s*(list|option)\s+(['"]?)defaults\2(\s|$)/;
 function setDefaultsList(text,pattern){
 	var lines=text.split('\n'),out=[],inDef=false,seen=false,done=false,i,l;
 	var item="\tlist defaults '"+pattern+"'";
