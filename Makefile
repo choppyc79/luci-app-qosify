@@ -1,7 +1,8 @@
+# Before any include: after one, the last MAKEFILE_LIST entry is not this file.
+THIS_DIR:=$(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-qosify
-THIS_DIR:=$(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 PKG_VERSION:=$(shell sed -n 's/^VERSION="\(.*\)"/\1/p' $(THIS_DIR)qosify-luci.sh)
 PKG_RELEASE:=1
 
