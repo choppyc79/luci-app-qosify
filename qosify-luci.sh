@@ -3653,7 +3653,7 @@ return view.extend({
 	},
 
 	confirmFresh:function(el,path){
-		return listConfigs().then(function(r){return r.config;}).catch(function(){return null;}).then(function(st){
+		return listConfigs().then(function(r){return r.config;}).then(function(st){
 			// A failed read leaves the editor empty although the file is not; saving would replace it.
 			if(st&&st.size>0&&!(el.dataset.orig||'').length){
 				notify(_('%s came back empty although it is %d bytes on disk — refusing to overwrite it').format(path,st.size),'danger');
@@ -3663,6 +3663,10 @@ return view.extend({
 			return confirmDialog(_('File changed on disk'),
 				_('%s has changed since this editor was loaded. Saving now discards those changes.').format(path),
 				_('Overwrite'),true);
+		},function(e){
+			// LuCI has already opened its login prompt.
+			if(e&&e.name==='SessionError')return false;
+			return confirmDialog(_('File not checked'),_('%s could not be checked for changes: %s').format(path,e),_('Overwrite'),true);
 		});
 	},
 
