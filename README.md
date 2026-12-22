@@ -160,8 +160,8 @@ the file changed on disk since the page loaded you are asked before it is overwr
 
 ### Config
 
-An editor for `/etc/config/qosify` that checks as you type and warns about settings qosify will
-quietly ignore — a section with no `name` or a name over 15 characters, more than 16 classes,
+An editor for `/etc/config/qosify` that checks the config when you save and warns about settings qosify
+will quietly ignore — a section with no `name` or a name over 15 characters, more than 16 classes,
 `nat` without `host_isolate`, manual overhead without `overhead_type manual`, an invalid `mode`,
 rate or overhead value, a non-numeric integer key, both directions off, no bandwidth, or
 `option nat 'true'` (qosify reads that as off; use `1`). A value that reaches `tc`, the overhead
