@@ -2446,7 +2446,7 @@ return view.extend({
 			if(!go)return null;
 			var a=activeRuleNames(self.ruleFiles)||[];
 			self.lock();
-			ui.showModal(_('Deleting'),[E('p',{},_('Deleting %s and reloading qosify...').format(name))]);
+			ui.showModal(_('Deleting'),[E('p',{},[_('Deleting %s and reloading qosify...').format(name)])]);
 			return Promise.resolve(a.length===1&&a[0]===name?self.activateRules(DEFAULT_RULES):null).then(function(){
 				return callFileDelete(name);
 			}).then(function(){
@@ -2478,9 +2478,9 @@ return view.extend({
 				if(f)self.stageFile(name,f);
 			}});
 			var picked=self.staged.get(name);
-			if(picked)status=E('span',{},[status,' ',E('em',{'title':picked.name},_('→ %s').format(picked.name)),' ',
+			if(picked)status=E('span',{},[status,' ',E('em',{'title':picked.name},[_('→ %s').format(picked.name)]),' ',
 				E('button',{'class':'cbi-button qos-fclr','title':_('Remove this file from the upload'),'click':function(){self.stageFile(name,null);}},'×')]);
-			return [E('code',{},path),status,entries,st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-',
+			return [E('code',{},[path]),status,entries,st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-',
 				E('span',{'class':'qos-facts'},[
 					// Only a rules file in /etc/qosify can be active; the config row keeps an
 					// empty slot so the other buttons stay in their columns.
@@ -2704,7 +2704,7 @@ return view.extend({
 	createRule:function(name,f){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Uploading'),[E('p',{},_('Reading and validating %s...').format(f.name))]);
+		ui.showModal(_('Uploading'),[E('p',{},[_('Reading and validating %s...').format(f.name)])]);
 		var warns=[];
 		return readUpload(f).then(function(d){
 			var e=validateRules(d);
