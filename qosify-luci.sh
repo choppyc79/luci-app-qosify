@@ -3061,11 +3061,12 @@ return view.extend({
 	// that gains the table. fillMap() skips the rebuild while its signature is
 	// unchanged, so the one-entry-per-port dump costs a compare, not a redraw. Past
 	// DUMP_PORTS dump is not called, and the dns table lists the rules with traffic.
-	refreshCounters:function(){
+	refreshCounters:function(force){
 		var self=this;
-		if(self.currentTab!=='cn'||self._cn)return Promise.resolve();
-		self._cn=true;
-		return Promise.all([
+		if(self.currentTab!=='cn'||(self._cn&&!force))return Promise.resolve();
+		// As in refreshDyn(), a forced refresh runs again after the one in flight.
+		if(self._cn)return self._cn.then(function(){return self.refreshCounters(true);});
+		self._cn=Promise.all([
 			callServiceList('qosify').catch(function(){return null;}),
 			callQosifyStats().catch(function(){return null;})
 		]).then(function(d){
@@ -3082,7 +3083,8 @@ return view.extend({
 				r[0]={entries:Object.keys(dns).map(function(k){return {type:'dns',addr:k,dscp:dns[k].dscp};})};
 			self.fillTins(r[1],r[2]);
 			self.fillMap(r[0],dns,r[1]);
-		}).finally(function(){self._cn=false;});
+		}).finally(function(){self._cn=null;});
+		return self._cn;
 	},
 
 	// The measure, in the Traffic by CAKE Tin title, picks bytes or packets for
@@ -3120,7 +3122,7 @@ return view.extend({
 			self.lock();
 			return callQosifyStatsReset(true).then(function(){
 				notify(_('Counters reset.'),'info');
-			},function(e){notify(_('Reset failed: %s').format(e),'danger');}).finally(function(){self.unlock();return self.refreshCounters();});
+			},function(e){notify(_('Reset failed: %s').format(e),'danger');}).finally(function(){self.unlock();return self.refreshCounters(true);});
 		});
 	},
 
