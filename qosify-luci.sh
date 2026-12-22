@@ -571,9 +571,10 @@ function writeConfig(request, restore) {
 		exit(UBUS_STATUS_UNKNOWN_ERROR);
 	const written = fd.write(data);
 	const closed = fd.close();
+	// Flushed before the rename, or a power cut can leave an empty file on UBIFS.
 	const ready = written == length(data) && closed &&
 		(before ? chown(staged, before.uid, before.gid) && chmod(staged, before.mode & 0o777) :
-			chmod(staged, 0o644));
+			chmod(staged, 0o644)) && system([ 'sync' ]) == 0;
 	let conflict = false, saved = false;
 	if (ready) {
 		const current = lstat(path);
