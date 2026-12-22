@@ -4347,6 +4347,13 @@ JSEOF
 	padding-bottom: .6em;
 }
 
+/* The quick settings bar sits close to the Files heading under it. */
+#qos-qs-sect > .cbi-page-actions {
+	margin-bottom: 0;
+	padding-top: .4em;
+	padding-bottom: .4em;
+}
+
 /* Reference panels inside a section. */
 #qos-app details:not(.cbi-section) {
 	margin: var(--qos-gap) 0 0;
