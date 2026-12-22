@@ -3,6 +3,15 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.44 — 2026-12-22
+
+- **Overview**: The boxes are a 2 x 2 grid, Service and Rules on top, the interface and a new **Counters**
+  box underneath. Counters lists the busiest classes by packets with their share, and the DNS cache hits and
+  misses, as far as the running qosify reports them. Rules gains the loaded files and the map entries.
+- **Status page**: The qosify card shows Service, Rules and the wan interface as three boxes, and the active
+  pill no longer stretches across its box.
+- Ingress and egress show only **yes** when the interface has no config section to read a rate from.
+
 ## v3.2.43 — 2026-12-22
 
 - **Config**: Clear sits next to Save & Apply, as on the Rules tab.
