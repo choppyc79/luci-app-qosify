@@ -5055,26 +5055,36 @@ install_status() {
 'require rpc';
 'require uci';
 
-// Status > Overview card: the Service rows of the app's Overview tab, with the
-// shaped rates. Three ubus calls a tick and the qosify config, which uci.load()
-// reads once per page, so nothing forks. index.js stops drawing a card whose
-// load() rejects, so each call settles to null, shown as unknown.
+// Status > Overview card: the Service rows of the app's Overview tab, boxed as
+// there, with the wan rates and the loaded rules files. Calls a tick: service
+// list, rc list, qosify status and the rules file list, plus the qosify config,
+// which uci.load() reads once per page, so nothing forks. index.js stops drawing a
+// card whose load() rejects, so each call settles to null, shown as unknown. The
+// file list is in the app's ACL only, so without it that row reads a dash.
 var callServiceList=rpc.declare({object:'service',method:'list',params:['name'],expect:{'':{}},reject:true});
 // skip_running_check keeps rc.list from forking `qosify running`.
 var callRcList=rpc.declare({object:'rc',method:'list',params:['name','skip_running_check'],expect:{'':{}},reject:true});
 var callQosifyStatus=rpc.declare({object:'qosify',method:'status',expect:{'':{}},reject:true});
+var callFilesList=rpc.declare({object:'qosify.files',method:'list',expect:{'':{}},reject:true});
 // Bootstrap and OpenWrt 2020 have no .label.danger; the app's own rule from
 // qosify.css. Footstrap drops the row lines of a two-cell table on this page:
 // a rule outside its layers draws them, and :where() keeps it under any theme's
 // .table .td, so bootstrap and its phone layout keep their own lines.
 var STYLE='.qos-ov .label.danger{background-color:var(--error-color-high,#e8210d);color:var(--on-error-color,#fff)}'+
-	':where(.qos-ov .tr+.tr)>.td{border-top:1px solid var(--border-color-medium,rgba(128,128,128,.35))}';
+	':where(.qos-ov .tr+.tr)>.td{border-top:1px solid var(--border-color-medium,rgba(128,128,128,.35))}'+
+	'.qos-ov .qos-bar{display:flex;align-items:center;gap:.75em;margin-bottom:.75em}.qos-ov .qos-bar .qos-sp{flex:1}'+
+	'.qos-ov .qos-two{display:grid;grid-template-columns:repeat(auto-fit,minmax(18em,1fr));gap:.75em}'+
+	'.qos-ov .qos-box{border:1px solid var(--border-color-medium,rgba(128,128,128,.35));border-radius:4px}'+
+	'.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td:first-child{width:10em}'+
+	'.qos-ov .qos-wan{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:.75em 1.5em;padding:.6em .75em;margin-top:.75em}'+
+	'.qos-ov .qos-wan span{display:block;opacity:.7;font-size:.9em;margin-bottom:.2em}';
 
 function nul(){return null;}
 function tx(v){return typeof v==='string'?[v]:v;}
 function badge(kind,t){return E('span',{'class':'label '+kind},tx(t));}
 function unk(){return badge('warning',_('Unknown'));}
 function kvRow(k,v){return E('tr',{'class':'tr'},[E('td',{'class':'td left','width':'33%'},tx(k)),E('td',{'class':'td left'},tx(v))]);}
+function box(rows){return E('div',{'class':'qos-box'},E('table',{'class':'table'},rows));}
 function isRunning(r){try{var i=r.qosify.instances;for(var k in i)if(i[k].running)return true;}catch(e){}return false;}
 function runPid(r){try{var i=r.qosify.instances;for(var k in i)if(i[k].running&&i[k].pid)return i[k].pid;}catch(e){}return 0;}
 // The status keys are option name; qosify.init sends no disabled section
@@ -5083,7 +5093,7 @@ function runPid(r){try{var i=r.qosify.instances;for(var k in i)if(i[k].running&&
 function ifSect(type,name){
 	return uci.sections('qosify',type).filter(function(s){return s.name===name&&!/^(1|on|true|yes|enabled)$/.test(s.disabled);})[0]||null;
 }
-function rate(s,on,k){return !on?_('no'):!s?_('yes'):s['bandwidth_'+k]||s.bandwidth||_('unlimited');}
+function dir(s,on,k){return !on?_('no'):_('yes')+' - '+((s&&(s['bandwidth_'+k]||s.bandwidth))||_('unlimited'));}
 
 return baseclass.extend({
 	title:_('qosify'),
@@ -5094,7 +5104,8 @@ return baseclass.extend({
 			callServiceList('qosify').catch(nul),
 			callRcList('qosify',true).catch(nul),
 			callQosifyStatus().catch(nul),
-			uci.load('qosify').catch(nul)
+			uci.load('qosify').catch(nul),
+			callFilesList().catch(nul)
 		]).then(function(d){return self.uptime(d[0]).then(function(u){d.push(u);return d;});});
 	},
 
@@ -5113,25 +5124,51 @@ return baseclass.extend({
 		}).catch(nul);
 	},
 
-	// The Overview tab's rows and wording, each interface with its rates in place
-	// of yes. The qosify object goes with the daemon, so an unanswered status
-	// call only reads unknown while it runs.
+	// The Overview tab's boxes and wording: Service and Rules side by side, then the
+	// wan interface, with its rates in place of yes. Without a wan interface every
+	// interface and device is listed. The qosify object goes with the daemon, so an
+	// unanswered status call only reads unknown while it runs.
 	render:function(d){
-		var run=d[0]!==null?isRunning(d[0]):null,rc=d[1]&&d[1].qosify,st=d[2]||(run===false?{}:null),n=0,ifs=[];
+		var run=d[0]!==null?isRunning(d[0]):null,rc=d[1]&&d[1].qosify,st=d[2]||(run===false?{}:null),n=0,all=[],wan=[],
+			files=d[4]&&d[4].files,loaded=files?files.filter(function(f){return f.loaded;}):null,
+			names=files&&!files.some(function(f){return f.loaded==null;})?loaded.map(function(f){return f.name;}):null;
 		if(st)['interfaces','devices'].forEach(function(g){
 			for(var k in st[g]){
 				var e=st[g][k]||{},s=d[3]!==null?ifSect(g==='devices'?'device':'interface',k):null;
 				if(e.active)n++;
-				ifs.push(kvRow((g==='devices'?_('device %s'):_('interface %s')).format(k),[badge(e.active?'success':'danger',e.active?_('active'):_('inactive')),' ',
-					_('device: %s, ingress: %s, egress: %s').format(e.ifname||'-',rate(s,e.ingress,'down'),rate(s,e.egress,'up'))]));
+				var item={g:g,k:k,e:e,s:s};
+				all.push(item);
+				if(g==='interfaces'&&k==='wan')wan.push(item);
 			}
 		});
-		return E([E('style',{},[STYLE]),E('table',{'class':'table qos-ov'},[
-			kvRow(_('Status'),run==null?unk():run&&!st?badge('warning',_('Running — Shaping Unknown')):run&&n?badge('success',_('Running & Shaping')):
-				run?badge('warning',_('Running — Not Shaping')):badge('danger',_('Not Running'))),
-			kvRow(_('Uptime'),d[4]!=null?'%t'.format(Math.floor(d[4])):'-'),
-			kvRow(_('Autostart'),d[1]===null?unk():rc&&rc.enabled?badge('success',_('Enabled')):badge('danger',_('Disabled')))
-		].concat(ifs))]);
+		return E([E('style',{},[STYLE]),E('div',{'class':'qos-ov'},[
+			E('div',{'class':'qos-bar'},[
+				run==null?unk():run&&!st?badge('warning',_('Running — Shaping Unknown')):run&&n?badge('success',_('Running & Shaping')):
+					run?badge('warning',_('Running — Not Shaping')):badge('danger',_('Not Running')),
+				E('span',{'class':'qos-sp'}),
+				E('a',{'href':L.url('admin/network/qosify')},_('Open qosify'))
+			]),
+			E('div',{'class':'qos-two'},[
+				box([
+					kvRow(_('Service'),run==null?unk():run?badge('success',_('Running')):badge('danger',_('Stopped'))),
+					kvRow(_('Uptime'),d[5]!=null?'%t'.format(Math.floor(d[5])):'-'),
+					kvRow(_('Autostart'),d[1]===null?unk():rc&&rc.enabled?badge('success',_('Enabled')):badge('danger',_('Disabled')))
+				]),
+				box([
+					kvRow(_('Rules files'),loaded?badge(loaded.length===files.length?'success':'warning',_('%d of %d loaded').format(loaded.length,files.length)):'-'),
+					kvRow(_('Active rule set'),names?(names.length?names.map(function(x,i){return [i?', ':'',E('code',{},[x])];}).reduce(function(m,x){return m.concat(x);},[]):E('em',{},_('none'))):'-'),
+					kvRow(_('Shaping'),st?(n?N_(n,'%d interface','%d interfaces').format(n):E('em',{},_('none'))):unk())
+				])
+			])
+		].concat((wan.length?wan:all).map(function(i){
+			var c=function(l,v){return E('div',{},[E('span',{},l),E('b',{},tx(v))]);};
+			return E('div',{'class':'qos-box qos-wan'},[
+				c((i.g==='devices'?_('device %s'):_('interface %s')).format(i.k),badge(i.e.active?'success':'danger',i.e.active?_('active'):_('inactive'))),
+				c(_('Device'),E('code',{},[i.e.ifname||'-'])),
+				c(_('Ingress'),dir(i.s,i.e.ingress,'down')),
+				c(_('Egress'),dir(i.s,i.e.egress,'up'))
+			]);
+		})))]);
 	}
 });
 JSEOF
