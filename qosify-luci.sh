@@ -3507,10 +3507,10 @@ return view.extend({
 	liveTins:function(rows,span){
 		function most(k){return Math.max.apply(null,rows.map(function(r){return r[k]||0;}));}
 		var d=most('delay'),n=most('drops');
-		dom.content($('qos-lv-dl-b'),E('div',{'class':'qos-lv-tins'},[
+		dom.content($('qos-lv-dl-b'),E('div',{'class':'qos-lv-tins'+(rows.some(function(r){return r.name.length>11;})?' qos-lv-long':'')},[
 			E('div',{'class':'qos-lv-th'},[E('span',{},_('Tin')),E('span',{},_('Delay now')),E('span',{},_('Drops, %s').format(span))])
 		].concat(rows.map(function(r){
-			return E('div',{},[E('span',{},[liveSw(r),r.name]),liveBar(d?r.delay/d*100:0,r.color),E('b',{},fmtDelay(r.delay)),
+			return E('div',{},[E('span',{'title':r.name},[liveSw(r),r.name]),liveBar(d?r.delay/d*100:0,r.color),E('b',{},fmtDelay(r.delay)),
 				liveBar(n?r.drops/n*100:0,r.color),E('b',{},r.drops==null?'-':Number(r.drops).toLocaleString())]);
 		}))));
 	},
@@ -5500,6 +5500,11 @@ JSEOF
 	grid-template-columns: minmax(0, 6.6em) minmax(0, 1fr) 4em minmax(0, 1fr) 3em;
 	gap: .7em;
 	line-height: 1.9;
+}
+
+/* With two CAKE modes the mode is in front of the tin's name. */
+#qos-lv .qos-lv-long > div {
+	grid-template-columns: minmax(0, 12em) minmax(0, 1fr) 4em minmax(0, 1fr) 3em;
 }
 
 #qos-lv .qos-lv-tins > div > span,
