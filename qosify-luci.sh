@@ -2473,7 +2473,8 @@ return view.extend({
 			return E('button',{'class':'cbi-button '+cls+' qos-fbtn','disabled':off||self.readonly?'':null,'title':tip,'aria-label':tip,'click':fn},label);
 		}
 		function row(name,path,status,entries,st,rules){
-			var on=rules&&act.indexOf(name)>=0;
+			// Make active leaves this file as the only one, so it stays on offer while several are loaded.
+			var on=rules&&act.length===1&&act[0]===name;
 			var canUp=name==='qosify'||name===DEFAULT_RULES||RULE_SLOT.test(name);
 			var fi=E('input',{'type':'file','style':'display:none','change':function(){
 				var f=fi.files[0];
@@ -2711,19 +2712,26 @@ return view.extend({
 		var self=this;
 		self.lock();
 		ui.showModal(_('Uploading'),[E('p',{},[_('Reading and validating %s...').format(f.name)])]);
-		var warns=[];
+		var warns=[],on=false,written=false;
 		return readUpload(f).then(function(d){
 			var e=validateRules(d);
 			if(e)throw new Error(e);
 			ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
 			return restoreConfig(name,d);
 		}).then(function(){
+			written=true;
+			return listConfigs();
+		}).then(function(index){
+			// The stock list defaults /etc/qosify/*.conf matches the new file as well.
+			on=(activeRuleNames(index)||[]).indexOf(name)>=0;
+			return on?self.applyService():null;
+		}).then(function(){
 			ui.hideModal();
-			notify(_('%s uploaded. It is not active yet: use Make active to load it.').format(RULES_DIR+name),'info');
+			notify((on?_('%s uploaded, qosify reloaded.'):_('%s uploaded. It is not active yet: use Make active to load it.')).format(RULES_DIR+name),'info');
 			warns.forEach(function(t){notify(t,'warning');});
 		}).catch(function(e){
 			ui.hideModal();
-			notify(_('Upload failed: %s').format(e),'danger');
+			notify(written?_('%s was saved, but qosify could not apply it: %s').format(RULES_DIR+name,e):_('Upload failed: %s').format(e),'danger');
 		}).then(function(){return self.refreshAll();}).finally(function(){self.unlock();});
 	},
 
