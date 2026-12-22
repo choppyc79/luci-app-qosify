@@ -4000,10 +4000,10 @@ return view.extend({
 			if(!/^[a-zA-Z0-9_]+$/.test(nm)){notify(_('A section name may only contain letters, digits and underscores.'),'danger');return;}
 		}
 		if(ty==='defaults'&&secs.some(function(x){return x.type==='defaults';})){notify(_('A config defaults section already exists.'),'danger');return;}
-		// class and alias share one name space in qosify.init, and the daemon adds
+		// uci section names are unique across all types, and the daemon adds
 		// tcp_default and udp_default itself.
 		var cls=(ty==='class'||ty==='alias');
-		if(nm&&secs.some(function(x){return cls?(x.type==='class'||x.type==='alias')&&x.name===nm:x.type===ty&&x.name===nm;})){notify(_('Section %s already exists.').format(nm),'danger');return;}
+		if(nm&&secs.some(function(x){return x.name===nm;})){notify(_('Section %s already exists.').format(nm),'danger');return;}
 		if(cls&&(nm==='tcp_default'||nm==='udp_default')){notify(_('%s is a reserved name.').format(nm),'danger');return;}
 		var s='config '+ty+(nm?" '"+nm+"'":'');
 		var div=$('qac-opts-'+p);
