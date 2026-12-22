@@ -14,7 +14,18 @@ LEGACY_CTRL="/usr/lib/lua/luci/controller/qosify.lua"
 LEGACY_VIEW="/usr/lib/lua/luci/view/qosify"
 LEGACY_CBI="/usr/lib/lua/luci/model/cbi/qosify"
 
+# LuCI puts the package database's mtime in the ?v= of every script it loads. A
+# script install does not change it, and the browser then keeps running the old
+# main.js from its cache, even on Ctrl+F5.
+new_resource_version() {
+	for f in /lib/apk/db/installed /usr/lib/opkg/status; do
+		[ -f "$f" ] && touch "$f" 2>/dev/null
+	done
+	return 0
+}
+
 restart_luci_services() {
+	new_resource_version
 	rm -f /tmp/luci-indexcache /tmp/luci-indexcache.* 2>/dev/null
 	rm -rf /tmp/luci-modulecache 2>/dev/null
 	# reload (SIGHUP) re-reads acl.d and keeps the LuCI sessions; a restart
@@ -5257,6 +5268,7 @@ install_files() {
 	install_status
 	install_keepd
 	save_installer
+	new_resource_version
 	logger -t qosify-luci "LuCI app files installed v$VERSION"
 	echo "[OK] qosify LuCI app files written"
 }
