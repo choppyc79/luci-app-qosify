@@ -3234,6 +3234,8 @@ return view.extend({
 		lv.running=running;
 		// An unanswered call says nothing about qosify, so the graphs stay up.
 		if(running==null){this.liveDraw();return;}
+		// Neither does a qosify-status without output: the next reading spans the gap.
+		if(running&&prev&&Object.keys(prev.dir).length&&!(exec&&exec.stdout)&&now-prev.t<30000){this.liveDraw();return;}
 		lv.stats=stats;
 		if(!running){lv.samples=[];lv.prev=null;this.liveDraw();return;}
 		tins.forEach(function(g){
