@@ -2205,7 +2205,7 @@ return view.extend({
 
 		// Each stanza type folds on its own; the option reference is read back out
 		// of the form, so the two can never disagree.
-		[[qadDef,'defaults','config defaults',null,''],
+		[[qadDef,'defaults','config defaults',_('dscp_prio, dscp_bulk, prio_max_avg_pkt_len, bulk_trigger_pps and bulk_trigger_timeout do nothing in config defaults on qosify up to 143d71d — set them in config class. dscp_default_tcp and dscp_default_udp mark traffic only when they name a class.'),''],
 		 [qadCls,'class','config class / config alias',_('Section name is the class name that rules and dscp_* values refer to. qosify.init reads config alias the same way as config class.'),''],
 		 [qadIf,'interface','config interface / config device',_('config device takes the same options, with name set to a netdev. nat defaults to 1 for interfaces and 0 for devices.'),'if.']
 		].forEach(function(p){
