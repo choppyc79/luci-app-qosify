@@ -1700,7 +1700,7 @@ return view.extend({
 			if(t[0]===want)pane.setAttribute('data-tab-active','true');
 			pane.addEventListener('cbi-tab-active',function(){
 				self.currentTab=t[0];
-				try{history.replaceState(null,'','#'+names[t[0]]);}catch(e){}
+				try{history.replaceState(history.state,'','#'+names[t[0]]);}catch(e){}
 				// The Status tab costs a fork per active interface, so it is fetched
 				// when it is opened rather than on every page load; initTabGroup fires
 				// this from a requestAnimationFrame, so the pane is in the DOM.
