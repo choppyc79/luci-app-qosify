@@ -1819,7 +1819,7 @@ return view.extend({
 			]),
 			box(_('Rules'),[
 				kvRow(_('Active rule set'),this.ruleSetNode(ctx)),
-				kvRow(_('Rules files'),nl==null?'-':_('%d of %d loaded').format(nl,files.length)),
+				kvRow(_('Rules files'),nl==null?'-':badge(nl&&nl===files.length?'success':'warning',_('%d of %d loaded').format(nl,files.length))),
 				kvRow(_('Shaping'),n.shaped),
 				kvRow(_('Map entries'),mapN)
 			])
@@ -5995,8 +5995,8 @@ install_status() {
 'require rpc';
 'require uci';
 
-// Status > Overview card: the Overview tab's boxes, three side by side: Service,
-// Rules and the wan interface with its rates and the loaded rules files. Calls a
+// Status > Overview card: the Overview tab's boxes, rows and pills, three side by
+// side: Service, Rules (without the map entries, which need get_stats) and wan. Calls a
 // tick: service list, rc list, qosify status and the rules file list, plus the
 // qosify config, which uci.load() reads once per page, so nothing forks. index.js
 // stops drawing a card whose load() rejects, so each call settles to null, shown
@@ -6015,9 +6015,9 @@ var callFilesList=rpc.declare({object:'qosify.files',method:'list',expect:{'':{}
 // (container fs-content) stacks the two cells, so the value takes no line there.
 var STYLE='.qos-ov .label.danger{background-color:var(--error-color-high,#e8210d);color:var(--on-error-color,#fff)}'+
 	'.qos-ov :where(.tr+.tr>.td){border-top:1px solid var(--border-color-medium,rgba(128,128,128,.35))}'+
-	'.qos-ov .qos-bar{display:flex;justify-content:flex-end;margin-bottom:.5em}'+
 	'.qos-ov .qos-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:.75em}'+
-	'.qos-ov .qos-cap{font-weight:bold;margin:0 0 .35em}'+
+	'.qos-ov .qos-cap{font-weight:600;line-height:1.6;margin:0;padding:.45em 10px;background:var(--background-color-low,rgba(128,128,128,.06));border-bottom:1px solid var(--border-color-low,rgba(128,128,128,.2))}'+
+	'.qos-ov .qos-cap+.table .tr:first-child>.td{border-top:0}'+
 	'.qos-ov .qos-box{border:1px solid var(--border-color-medium,rgba(128,128,128,.35));border-radius:4px;overflow:hidden}'+
 	'.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td{padding-inline:10px}.qos-ov .qos-box .td:first-child{width:9em}'+
 	'@container fs-content (max-width:35rem){.qos-ov :where(.tr+.tr)>.td+.td{border-top:0}.qos-ov .qos-box .td:first-child{width:auto}}';
@@ -6027,7 +6027,7 @@ function tx(v){return typeof v==='string'?[v]:v;}
 function badge(kind,t){return E('span',{'class':'label '+kind},tx(t));}
 function unk(){return badge('warning',_('Unknown'));}
 function kvRow(k,v){return E('tr',{'class':'tr'},[E('td',{'class':'td left','width':'33%'},tx(k)),E('td',{'class':'td left'},tx(v))]);}
-function box(title,rows){return E('div',{},[E('p',{'class':'qos-cap'},tx(title)),E('div',{'class':'qos-box'},E('table',{'class':'table'},rows))]);}
+function box(title,rows){return E('div',{'class':'qos-box'},[E('p',{'class':'qos-cap'},tx(title)),E('table',{'class':'table'},rows)]);}
 function isRunning(r){try{var i=r.qosify.instances;for(var k in i)if(i[k].running)return true;}catch(e){}return false;}
 function runPid(r){try{var i=r.qosify.instances;for(var k in i)if(i[k].running&&i[k].pid)return i[k].pid;}catch(e){}return 0;}
 // The status keys are option name; qosify.init sends no disabled section
@@ -6090,20 +6090,18 @@ return baseclass.extend({
 			}
 		});
 		return E([E('style',{},[STYLE]),E('div',{'class':'qos-ov'},[
-			E('div',{'class':'qos-bar'},E('a',{'href':L.url('admin/network/qosify')},_('Open qosify'))),
 			E('div',{'class':'qos-three'},[
 				box(_('Service'),[
 					kvRow(_('Status'),run==null?unk():run&&!st?badge('warning',_('Running — Shaping Unknown')):run&&n?badge('success',_('Running & Shaping')):
 						run?badge('warning',_('Running — Not Shaping')):badge('danger',_('Not Running'))),
-					kvRow(_('Service'),run==null?unk():run?badge('success',_('Running')):badge('danger',_('Stopped'))),
 					kvRow(_('Uptime'),d[5]!=null?'%t'.format(Math.floor(d[5])):'-'),
-					kvRow(_('Autostart'),d[1]===null?unk():rc&&rc.enabled?badge('success',_('Enabled')):badge('danger',_('Disabled')))
+					kvRow(_('Autostart'),d[1]===null?unk():rc&&rc.enabled?badge('success',_('Enabled')):badge('danger',_('Disabled'))),
+					kvRow(_('Init script'),d[1]===null?unk():badge(rc?'success':'danger',rc?_('Available'):_('Missing')))
 				]),
 				box(_('Rules'),[
-					kvRow(_('Rules files'),nl?badge(nl.length===files.length?'success':'warning',_('%d of %d loaded').format(nl.length,files.length)):'-'),
 					kvRow(_('Active rule set'),nl?(nl.length?nl.map(function(f,i){return [i?', ':'',E('code',{},[f.name])];}).reduce(function(m,x){return m.concat(x);},[]):E('em',{},d[4].other?_('files outside /etc/qosify'):_('none'))):'-'),
-					kvRow(_('Shaping'),st?(n?N_(n,'%d interface','%d interfaces').format(n):E('em',{},_('none'))):unk()),
-					kvRow(_('Init script'),d[1]===null?unk():badge(rc?'success':'danger',rc?_('Available'):_('Missing')))
+					kvRow(_('Rules files'),nl?badge(nl.length&&nl.length===files.length?'success':'warning',_('%d of %d loaded').format(nl.length,files.length)):'-'),
+					kvRow(_('Shaping'),st?(n?N_(n,'%d interface','%d interfaces').format(n):E('em',{},_('none'))):unk())
 				])
 			].concat((wan.length?wan:all).map(function(i){
 				return box((i.g==='devices'?_('device %s'):_('interface %s')).format(i.k),[
