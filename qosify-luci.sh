@@ -2343,7 +2343,7 @@ return view.extend({
 
 	editorSect:function(id,path,text,st,clear,save,attrs){
 		// As text, not innerHTML, which decodes &amp; and the like in the file.
-		var ta=E('textarea',{'id':id,'class':'cbi-input-textarea','style':'width:100%','rows':28,'spellcheck':'false','wrap':'off'},[text||'']);
+		var ta=E('textarea',{'id':id,'class':'cbi-input-textarea','style':'width:100%','rows':28,'spellcheck':'false','wrap':'off','aria-label':path},[text||'']);
 		ta.dataset.orig=text||'';
 		stampFile(ta,st);
 		return sect(path,[
@@ -2601,7 +2601,7 @@ return view.extend({
 			}});
 			var picked=self.staged.get(name);
 			if(picked)status=E('span',{},[status,' ',E('em',{'title':picked.name},[_('→ %s').format(picked.name)]),' ',
-				E('button',{'class':'cbi-button qos-fclr','title':_('Remove this file from the upload'),'click':function(){self.stageFile(name,null);}},'×')]);
+				E('button',{'class':'cbi-button qos-fclr','title':_('Remove this file from the upload'),'aria-label':_('Remove this file from the upload'),'click':function(){self.stageFile(name,null);}},'×')]);
 			return [E('code',{},[path]),status,entries,st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-',
 				E('span',{'class':'qos-facts'},[
 					// Only a rules file in /etc/qosify can be active; the config row keeps an
@@ -2820,12 +2820,12 @@ return view.extend({
 	newRuleDialog:function(f){
 		var self=this;
 		var base=f.name.replace(/^\d+-/,'').replace(/\.conf$/i,'').replace(/[^A-Za-z0-9._+ -]/g,'-')||'rules';
-		var slot=E('select',{'class':'cbi-input-select'},self.freeSlots().map(function(n){return E('option',{'value':n},n);}));
-		var nm=E('input',{'type':'text','class':'cbi-input-text','value':base});
+		var slot=E('select',{'class':'cbi-input-select','id':'qos-new-slot'},self.freeSlots().map(function(n){return E('option',{'value':n},n);}));
+		var nm=E('input',{'type':'text','class':'cbi-input-text','id':'qos-new-name','value':base});
 		ui.showModal(_('Upload new rules file'),[
 			E('p',{},_('Saved in /etc/qosify as NN-name.conf. Files load in number order, after %s.').format(DEFAULT_RULES)),
-			E('div',{'class':'cbi-value'},[E('label',{'class':'cbi-value-title'},_('Slot')),slot]),
-			E('div',{'class':'cbi-value'},[E('label',{'class':'cbi-value-title'},_('Name')),nm]),
+			E('div',{'class':'cbi-value'},[E('label',{'class':'cbi-value-title','for':'qos-new-slot'},_('Slot')),slot]),
+			E('div',{'class':'cbi-value'},[E('label',{'class':'cbi-value-title','for':'qos-new-name'},_('Name')),nm]),
 			E('div',{'class':'right'},[
 				E('button',{'class':'cbi-button','click':function(){ui.hideModal();}},_('Cancel')),' ',
 				E('button',{'class':'cbi-button cbi-button-action','click':function(){
