@@ -2438,7 +2438,7 @@ return view.extend({
 		if(!c){notify(_('No classes defined. Add classes in the Config tab first.'),'danger');return;}
 		self.lock();
 		return callQosifyAdd.apply(null,[($('qdy-prio').checked?'+':'')+c,t?+t:undefined].concat(dynArgs(k,v))).then(function(){
-			$('qdy-val').value='';
+			if(trim($('qdy-val').value)===v)$('qdy-val').value='';
 			if(/_port$/.test(k))DYN_PORTS+=countPorts('udp:'+v+' ');
 			notify(_('Entry added.'),'info');
 		},function(e){notify(_('Add failed: %s').format(e),'danger');}).finally(function(){self.unlock();return self.refreshDyn(true);});
