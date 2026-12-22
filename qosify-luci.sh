@@ -5382,6 +5382,15 @@ JSEOF
 		overflow-wrap: anywhere;
 	}
 }
+
+/* Footstrap turns these rows into flex boxes on a narrow screen but leaves the table a
+   table, so they would sit in its first column. Only footstrap sets data-layout. */
+@media (max-width: 767px) {
+	:root[data-layout] #qos-cn .qbox .table:not(.qos-cls),
+	:root[data-layout] #qos-dyn .qbox .table {
+		display: block;
+	}
+}
 CSSEOF
 	[ -s "$VIEW_DIR/qosify.css" ] || { echo "[ERROR] Failed writing $VIEW_DIR/qosify.css"; exit 1; }
 }
