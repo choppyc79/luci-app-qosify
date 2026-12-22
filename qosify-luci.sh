@@ -3681,10 +3681,13 @@ return view.extend({
 		}
 		var hard=cfgLint(cfgOpts(data)).filter(function(x){return x.hard;});
 		if(hard.length){hard.forEach(function(x){notify(_('Error: %s').format(x.t),'danger');});return;}
+		// confirmFresh() asks the router first, so a double click gets here twice.
+		if(self._saving)return;
+		self._saving=true;
 		return self.confirmFresh(ta,UCI_PATH).then(function(go){
 			if(!go)return null;
 			return self.writeConfig(ta,data);
-		});
+		}).finally(function(){self._saving=false;});
 	},
 
 	// Truncating the file gets the file-changed check every other write gets, plus
