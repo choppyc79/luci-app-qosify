@@ -6117,7 +6117,7 @@ JSEOF
 	align-items: center;
 	justify-content: space-between;
 	gap: var(--qos-gap);
-	padding: .4em var(--qos-pad);
+	padding: .4em .75em;
 	border-top: 1px solid var(--qos-ln);
 	background: var(--qos-hd);
 }
