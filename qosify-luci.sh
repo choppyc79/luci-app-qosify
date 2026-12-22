@@ -5906,6 +5906,13 @@ JSEOF
 	}
 }
 
+/* Material centres these cells with !important, away from their right-aligned headings. */
+@media (min-width: 1153px) {
+	:root:has(link[href*="/luci-static/material"]) #qos-cfg-sect .table .td:nth-child(n+3) {
+		text-align: right !important;
+	}
+}
+
 /* Material hides table titles below this width and never shows the cells' data-title
    in their place, which left the Quick Add fields unnamed. */
 @media (max-width: 1152px) {
