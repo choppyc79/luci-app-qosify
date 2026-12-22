@@ -2422,22 +2422,21 @@ return view.extend({
 			this.classRef('qos-cls-ru')])
 		],false),this.dynSect()]));
 		section.addEventListener('toggle',function(){self.fitEditor();},true);
-		var select=E('select',{'id':'qos-rule-file','class':'cbi-input-select','data-ro-ok':'1',
+		var select=E('select',{'id':'qos-rule-file','class':'cbi-input-select','data-ro-ok':'1','aria-label':_('Rules file'),
 			'change':function(){return self.selectRule(this.value);}},this.ruleOptions());
 		select.value=this.ruleName;
 		select.disabled=!this.ruleFiles||!this.ruleFiles.files.length;
-		var editor=this.editorSect('qos-rules-ta',_('Rules editor'),_('Rules editor'),'',null,
+		var active=E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qos-rule-active','checked':'checked','data-ro-ok':'1'});
+		var editor=this.editorSect('qos-rules-ta',_('Rules editor'),[_('Rules editor'),select,
+			E('label',{'for':'qos-rule-active','title':_('qosify then loads only this file')},[active,' ',_('Make active on save')])],'',null,
 			function(){return self.revertRules();},function(){return self.saveRules();},{'class':'qos-frame','id':'qos-ru-ed'});
-		var controls={select:select,info:E('div',{'id':'qos-rule-info','aria-live':'polite'}),
+		var controls={select:select,active:active,info:E('div',{'id':'qos-rule-info','aria-live':'polite'}),
 			text:editor.querySelector('textarea'),buttons:Array.from(editor.querySelectorAll('button'))};
 		controls.buttons.push(section.querySelector('#qos-rule-add'));
 		this.ruleControls=controls;
 		controls.text.setAttribute('data-ro-ok','1');
 		controls.text.addEventListener('input',function(){self.updateRuleDraft(controls.text.value);});
-		controls.active=E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qos-rule-active','checked':'checked','data-ro-ok':'1'});
-		var activeRow=E('div',{'class':'qos-ru-active'},[E('label',{'for':'qos-rule-active'},[controls.active,' ',
-			_('Make this the active rule set on Save & Apply (qosify then loads only this file)')])]);
-		editor.insertBefore(E('div',{'class':'qos-ru-head'},[valRow(_('Rules file'),select),activeRow,controls.info]),controls.text);
+		editor.insertBefore(controls.info,controls.text);
 		section.appendChild(editor);
 		this.renderRuleEditor(true);
 		return section;
@@ -4846,57 +4845,42 @@ JSEOF
 	font-size: .9em;
 }
 
-/* Rules editor: the file select and the active tick share the line under the title. */
-/* Footstrap sets justify-content: space-between and a bottom hairline on .cbi-value
-   in a cascade layer; these unlayered rules take the label and field to the left. */
-#qos-ru-ed .cbi-value {
-	display: flex;
-	justify-content: flex-start;
-	border-bottom: 0;
-	align-items: center;
-	flex: 0 1 28em;
-	flex-wrap: nowrap;
-	gap: .75em;
-	padding: 0;
+/* Rules editor: the file select and the active tick are in the title bar. */
+#qos-app #qos-ru-ed > h3 {
+	gap: .4em 1em;
 }
 
-#qos-ru-ed label.cbi-value-title {
-	flex: 0 0 auto;
-	float: none;
+#qos-ru-ed > h3 select {
+	flex: 0 1 22em;
 	width: auto;
+	min-width: 0;
+	height: 2em;
 	margin: 0;
-	padding: 0;
-	text-align: left;
+	padding-top: 0;
+	padding-bottom: 0;
+	box-sizing: border-box;
 	font-weight: normal;
 }
 
-#qos-ru-ed .cbi-value-field {
-	flex: 1 1 auto;
-	float: none;
-	width: auto;
+#qos-ru-ed > h3 label {
+	display: inline-flex;
+	align-items: center;
+	gap: .4em;
 	margin: 0;
-	padding: 0;
-	min-width: 0;
+	font-size: 1em;
+	font-weight: normal;
+	text-transform: none;
 }
 
-#qos-ru-ed .cbi-value-field select {
-	width: 100%;
-	height: var(--qos-ctl);
-	box-sizing: border-box;
-}
-
-#qos-ru-ed .qos-ru-head {
+#qos-ru-ed #qos-rule-info {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
 	gap: .4em 1.5em;
 	padding: var(--qos-pad);
 	border-bottom: 1px solid var(--qos-ln);
 }
 
-#qos-ru-ed .qos-ru-head > *,
-#qos-ru-ed .qos-ru-head .cbi-section-descr,
-#qos-ru-ed .qos-ru-head p {
+#qos-ru-ed #qos-rule-info > * {
 	margin: 0;
 }
 

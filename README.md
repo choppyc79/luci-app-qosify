@@ -187,15 +187,15 @@ values qosify accepts and the defaults it uses when a key is missing.
 ### Rules
 
 qosify loads only the active rule set: the files the UCI `list defaults` names. The app keeps one
-file active at a time and switches between them with **Make active** (Advanced tab) or the box below.
+file active at a time and switches between them with **Make active** (Advanced tab) or the tick box below.
 
 The file selector lists the existing `/etc/qosify/*.conf` files and opens on the active rule set
 (the first one if several are loaded), or on `00-defaults.conf` when none is known to be active.
 Switching files and refreshing the page status preserve each file's draft during the current page
 session. **Save & Apply** checks the selected file for changes on disk. A file that is not the
-active rule set can be edited and shows a warning. **Make this the active rule set on Save & Apply**
-is ticked by default, so saving switches qosify to that file; untick it to save without switching,
-which leaves the running qosify alone. **Revert** drops your edits to the selected file, and saving a
+active rule set can be edited and shows a warning. **Make active on save** in the title bar is ticked
+by default, so saving switches qosify to that file; untick it to save without switching, which
+leaves the running qosify alone. **Revert** drops your edits to the selected file, and saving a
 file without any rules asks first.
 
 **Quick Add** builds one rule at a time for any match qosify supports: TCP/UDP ports and ranges,
