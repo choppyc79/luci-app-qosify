@@ -4312,6 +4312,12 @@ JSEOF
 	border-radius: var(--qos-r);
 }
 
+/* A table inside an Advanced box takes no border of its own: the box is the frame. */
+#qos-ad .table {
+	border: 0;
+	border-radius: 0;
+}
+
 #qos-cfg-sect .table .th,
 #qos-ad .table .th {
 	background: var(--qos-hd);
