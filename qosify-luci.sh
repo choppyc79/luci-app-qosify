@@ -1988,7 +1988,7 @@ return view.extend({
 		],false));
 		section.appendChild(qa);
 		section.addEventListener('toggle',function(){self.fitEditor();},true);
-		section.appendChild(this.editorSect('qos-config-ta',UCI_PATH,ctx.cfgRaw,ctx.cfgStat,function(){return self.clearCfg();},function(){return self.saveConfig();}));
+		section.appendChild(this.editorSect('qos-config-ta',UCI_PATH,ctx.cfgRaw,ctx.cfgStat,function(){return self.clearCfg();},function(){return self.saveConfig();},{'id':'qos-cf-ed'}));
 		return section;
 	},
 
@@ -4276,18 +4276,21 @@ JSEOF
 	border-radius: var(--qos-r);
 }
 
-#qos-ru-ed .cbi-page-actions {
+#qos-ru-ed .cbi-page-actions,
+#qos-cf-ed .cbi-page-actions {
 	display: flex;
 	justify-content: flex-end;
 	gap: .4em;
 	margin: var(--qos-gap) 0 0;
 }
 
-#qos-ru-ed .cbi-page-actions::after {
+#qos-ru-ed .cbi-page-actions::after,
+#qos-cf-ed .cbi-page-actions::after {
 	content: none;
 }
 
-#qos-ru-ed .cbi-page-actions > * {
+#qos-ru-ed .cbi-page-actions > *,
+#qos-cf-ed .cbi-page-actions > * {
 	float: none;
 	margin: 0;
 }
