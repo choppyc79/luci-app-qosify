@@ -3116,7 +3116,7 @@ return view.extend({
 	redrawCounters:function(){
 		this.drawBars();
 		this.drawTins();
-		if(this._cnDns)this.fillMap(this._mapDump,this._cnStats&&this._cnStats.dns);
+		if(this._cnDns&&this._mapDump)this.fillMap(this._mapDump,this._cnStats&&this._cnStats.dns);
 	},
 
 	// get_stats with reset zeroes the counters it reports: the classes, and on
@@ -3531,7 +3531,7 @@ return view.extend({
 		if(!rows.length){
 			this._mapSig=this._mapCells=null;
 			if(lg)lg.textContent=_('DNS Entries');
-			t=dumpFits(this.ruleFiles)?_('No DNS entries.'):_('No DNS traffic yet.');
+			t=!r?_('dump did not answer.'):dumpFits(this.ruleFiles)?_('No DNS entries.'):_('No DNS traffic yet.');
 			if(box.textContent!==t)dom.content(box,emP(t));
 			return;
 		}
