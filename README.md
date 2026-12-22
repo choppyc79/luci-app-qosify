@@ -14,7 +14,7 @@ Current version: **3.2.44** — see [CHANGELOG.md](CHANGELOG.md).
 
 1. Install (below), then open **Network → qosify**. If LuCI was already open, use a new tab or log in
    again, because an open tab keeps its old menu.
-2. On **Overview**, open the quick settings, tick **QoS Enabled** and set **Upload** and
+2. On **Overview**, in the quick settings, tick **QoS Enabled** and set **Upload** and
    **Download bandwidth** to a little under your measured line speed.
 3. Click **Save & Apply**. The Service status turns green once qosify is shaping.
 
