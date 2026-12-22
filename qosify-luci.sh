@@ -4668,8 +4668,11 @@ JSEOF
 	font-variant-numeric: tabular-nums;
 }
 
+/* Footstrap shows the first cell of a stacked row in capitals; option and class names
+   are case sensitive. */
 #qos-app .table code {
 	font-family: var(--font-mono, monospace);
+	text-transform: none;
 }
 
 /* The label column is narrower than the markup's 33%, so a value sits by its label. */
