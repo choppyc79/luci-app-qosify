@@ -1992,7 +1992,7 @@ return view.extend({
 
 	updateEnBadge:function(el,ctx,enChecked,sn,w){
 		var active=sectActive(ctx.status,sn,w);
-		if(active==null&&enChecked){el.className='label warning';dom.content(el,_('Status Unknown'));}
+		if(active==null&&(enChecked||!sn)){el.className='label warning';dom.content(el,_('Status Unknown'));}
 		else if(active){el.className='label success';dom.content(el,_('Active'));}
 		else if(ctx.running&&enChecked){el.className='label warning';dom.content(el,_('Enabled — Not Shaping (check config)'));}
 		else if(enChecked){el.className='label warning';dom.content(el,_('Enabled — Not Running'));}
