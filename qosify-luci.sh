@@ -1264,31 +1264,42 @@ function cfgSections(txt){
 // a section wherever it stands. A statement with a backslash outside '' (an escape or
 // line continuation) or an open quote (a multi-line value) cannot be followed line by
 // line, so it is listed in '.bad' and refused by cfgLint(), as is a tc-bound key (TCK)
-// that is not one value.
+// that is not one value and a statement uci refuses. rpcd parses strictly, so one such
+// statement makes the whole file unreadable for LuCI, while qosify.init (uci -S) drops
+// or merges the section.
 var TCK=/^(bandwidth(_up|_down)?|mode|(ingress_|egress_)?options|overhead(_encap|_mpu)?)$/;
-function cfgStmts(l){return (l.replace(/^((?:[^'"#]|'[^']*'|"[^"]*")*)#.*$/,'$1').match(/(?:[^'";]|'[^']*'|"[^"]*"|['"])+/g)||[]);}
+function cfgStmts(l){return (l.replace(/^((?:[^'"#]|'[^']*'|"[^"]*")*)#[\s\S]*$/,'$1').match(/(?:[^'";]|'[^']*'|"[^"]*"|['"])+/g)||[]);}
 function uciWords(st){
-	var w=[],cur=null,m,re=/\s+|'([^']*)'|"([^"\\]*)"|([^\s'"\\]+)|([\s\S])/g;
+	var w=[],cur=null,m,re=/[ \t-\r]+|'([^']*)'|"([^"\\]*)"|([^ \t-\r'"\\]+)|([\s\S])/g;
 	while((m=re.exec(st))){
 		if(m[4]!=null)return null;
-		if(/^\s/.test(m[0])){if(cur!=null)w.push(cur);cur=null;}
+		if(/^[ \t-\r]/.test(m[0])){if(cur!=null)w.push(cur);cur=null;}
 		else cur=(cur||'')+(m[1]!=null?m[1]:m[2]!=null?m[2]:m[3]);
 	}
 	if(cur!=null)w.push(cur);
 	return w;
 }
 function cfgOpts(txt){
-	var top={'.type':'config','.name':UCI_PATH},out=[],o=null;
+	var top={'.type':'config','.name':UCI_PATH},out=[],o=null,types=Object.create(null);
 	function bad(x,k){(x['.bad']=x['.bad']||[]).push(k);}
 	(txt||'').split('\n').forEach(function(l){
+		// After a ; uci takes, drops or refuses the rest of the line, depending on what comes before it.
+		if(/;/.test(l.replace(/'[^']*'|"[^"]*"/g,'""').replace(/#[\s\S]*$/,'')))bad(o||top,trim(l));
 		cfgStmts(l).forEach(function(st){
 			var w=uciWords(st),k;
-			if(!w)return bad(o||top,trim(st));
-			if(w[0]==='config'){o={'.type':w[1]||'','.name':w[2]||''};out.push(o);if(w.length<2||w.length>3)bad(o,trim(st));return;}
-			if(!o||(w[0]!=='option'&&w[0]!=='list'))return;
+			if(!w||(w.length&&!/^\s*[a-z]+(\s|$)/.test(st)))return bad(o||top,trim(st));
+			if(!w.length||(w[0]==='package'&&w.length===2))return;
+			if(w[0]==='config'){
+				o={'.type':w[1]||'','.name':w[2]||''};out.push(o);
+				if(!/^[!-~]+$/.test(w[1]||'')||w.length>3||(w[2]&&(!/^\w+$/.test(w[2])||(types[w[2]]=types[w[2]]||w[1])!==w[1])))bad(o,trim(st));
+				return;
+			}
 			k=w[1]||'';
-			if(w.length!==3){if(TCK.test(k))bad(o,k);return;}
-			if(w[0]==='list')(o[k]=[].concat(o[k]||[])).push(w[2]);else o[k]=w[2];
+			if(!o||(w[0]!=='option'&&w[0]!=='list')||!/^\w+$/.test(k)||w.length>3)return bad(o||top,trim(st));
+			if(w.length<3){if(TCK.test(k))bad(o,k);return;}
+			if(w[0]==='list')(o[k]=[].concat(o[k]||[])).push(w[2]);
+			// uci skips an empty value, so an earlier one stays.
+			else if(w[2]||o[k]==null)o[k]=w[2];
 		});
 	});
 	return top['.bad']?[top].concat(out):out;
@@ -1419,7 +1430,7 @@ function cfgLint(secs){
 	if(nc>CLASS_MAX)w.push({load:true,t:_('%d class and alias sections — qosify has %d class slots, so %s and the rules using them are dropped').format(nc,CLASS_MAX,cls.slice(CLASS_MAX).join(', ')||'-')});
 	secs.forEach(function(s){
 		var t=s['.type'],n=s['.name']||t;
-		(s['.bad']||[]).forEach(function(k){w.push({hard:true,t:_('%s: %s cannot be checked — write it as one plain or fully quoted value, with no backslash').format(n,k)});});
+		(s['.bad']||[]).forEach(function(k){w.push({hard:true,t:_('%s: "%s" is refused by uci or cannot be checked — use config, option or list, names of letters, digits and _ not shared by two section types, and one plain or fully quoted value with no backslash').format(n,k)});});
 		if(t==='defaults'||t==='class'||t==='alias')INTK.forEach(function(k){
 			if(s[k]!=null&&s[k]!==''&&!/^\d+$/.test(String(s[k])))w.push({t:_('%s: %s "%s" is not a whole number — qosify.init passes it through atoll(), which keeps only the leading digits').format(n,k,s[k])});
 		});
