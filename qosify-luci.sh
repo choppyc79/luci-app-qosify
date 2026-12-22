@@ -2003,7 +2003,8 @@ return view.extend({
 	// up, so the config is in place before the shaping check reads the status;
 	// the same config again sets up the same shaping, though the class counters restart.
 	pushConfig:function(){
-		var n=10;
+		// 10 s, as long as qosify.init itself waits for the ubus object.
+		var n=25;
 		function tick(){
 			return callQosifyStatus().then(function(){return callRcInit('qosify','reload');},function(){
 				if(--n<=0)throw new Error(_('qosify did not appear on ubus, so its config was not applied — press Reload'));
