@@ -1656,6 +1656,8 @@ function svgE(tag,attr){
 }
 // Classes in one tin share its colour, so from the second on their lines are dashed.
 var LV_DASH=['7 4','2 3'];
+// Share by tin and class on Live lists this many classes under a tin until it is opened.
+var LV_TOP=3;
 function liveSw(s){
 	return s.dash==null?E('span',{'class':'qos-sw','style':'background:'+s.color}):
 		E('span',{'class':'qos-sw qos-sw-ln','style':'border-color:'+s.color+';border-top-style:'+(!s.dash?'solid':s.dash%2?'dashed':'dotted')});
@@ -3153,7 +3155,7 @@ return view.extend({
 	// reads, so the first one only sets the baseline. Without write access there is
 	// no qosify-status, so only the class graph and the DNS cache are drawn.
 	tabLive:function(){
-		var self=this,lv=this._lv={samples:[],prev:null,win:60,dir:null,hov:null,paused:false,busy:false,running:null,stats:null};
+		var self=this,lv=this._lv={samples:[],prev:null,win:60,dir:null,hov:null,paused:false,busy:false,running:null,stats:null,open:{}};
 		function seg(id,opts,pick){
 			return E('span',{'class':'qos-lv-seg','id':id},opts.map(function(o){
 				return E('button',{'class':'cbi-button','type':'button','data-ro-ok':'1','data-v':o[0],'click':function(){pick(o[0]);self.liveDraw();}},o[1]);
@@ -3479,12 +3481,14 @@ return view.extend({
 
 	// Each class's part of the packets in the window, under the tin its egress
 	// codepoint lands in. get_stats counts both directions together, so the switch
-	// does not change it. A class joins the list with its first packet and stays, so
-	// the box only grows. Without a single CAKE mode, or without the tins (read-only),
-	// the classes are listed on their own.
+	// does not change it. Every tin has its own block, with its busiest classes; the
+	// rest open with the button under them. A class joins with its first packet and
+	// stays. Without a single CAKE mode, or without the tins (read-only), the classes
+	// are listed on their own.
 	liveShare:function(vis,rows){
-		var m=this.cakeModes(),c=m.length===1&&TIN_COLORS[m[0]],fold=c&&c.length===rows.length,cl={},all=0,grp=[],rest=[];
-		this._lv.samples.forEach(function(x){Object.keys(x.pk).forEach(function(k){
+		var m=this.cakeModes(),c=m.length===1&&TIN_COLORS[m[0]],fold=c&&c.length===rows.length,cl={},all=0,grp=[],rest=[],
+			self=this,lv=this._lv,b=$('qos-lv-sh-b'),top=b.scrollTop,foc=b.contains(document.activeElement)&&document.activeElement.getAttribute('data-tin');
+		lv.samples.forEach(function(x){Object.keys(x.pk).forEach(function(k){
 			var p=x.pk[k];
 			if(!cl[k]&&p.n)cl[k]={name:k,n:0};
 			if(cl[k]){cl[k].color=p.color;cl[k].tin=p.tin;}
@@ -3494,13 +3498,20 @@ return view.extend({
 		function list(a){return a.sort(function(x,y){return y.n-x.n||(x.name<y.name?-1:1);});}
 		if(fold)rows.forEach(function(r,i){
 			var a=Object.keys(cl).map(function(k){return cl[k];}).filter(function(x){return x.tin===rows.length-1-i;});
-			if(a.length)grp.push(E('div',{},[bar([liveSw(r),r.name],a.reduce(function(p,x){return p+x.n;},0),r.color,'qos-lv-tin')].concat(
-				list(a).map(function(x){return bar([x.name],x.n,r.color,'qos-lv-cls');}))));
+			// One class over the limit is shown, as the button would take its line.
+			var more=a.length>LV_TOP+1,open=lv.open[r.name];
+			grp.push(E('div',{},[bar([liveSw(r),r.name],a.reduce(function(p,x){return p+x.n;},0),r.color,'qos-lv-tin')].concat(
+				list(a).slice(0,more&&!open?LV_TOP:a.length).map(function(x){return bar([x.name],x.n,r.color,'qos-lv-cls');}),
+				more?[E('button',{'class':'qos-lv-more','type':'button','data-tin':r.name,'aria-expanded':String(!!open),
+					'click':function(){lv.open[r.name]=!open;self.liveDraw();}},open?_('Show top %d').format(LV_TOP):_('+%d more').format(a.length-LV_TOP))]:[])));
 		});
 		Object.keys(cl).forEach(function(k){if(!fold||cl[k].tin<0)rest.push(cl[k]);});
 		list(rest).forEach(function(x){grp.push(bar([liveSw(x),x.name],x.n,x.color));});
-		if(grp.length)dom.content($('qos-lv-sh-b'),E('div',{'class':'qos-lv-share'},grp));
-		return grp.length;
+		if(!Object.keys(cl).length)return false;
+		dom.content(b,E('div',{'class':'qos-lv-share','style':'--qos-n:'+Math.min(4,grp.length)},grp));
+		b.scrollTop=top;
+		if(foc)b.querySelectorAll('.qos-lv-more').forEach(function(x){if(x.getAttribute('data-tin')===foc)x.focus({preventScroll:true});});
+		return true;
 	},
 
 	// The hit rate since the counters began, and under it the rate over the window,
@@ -5418,32 +5429,42 @@ JSEOF
 	font-variant-numeric: tabular-nums;
 }
 
-/* Share by tin and class: a tin and its classes stay together in one column. */
-#qos-lv .qos-lv-share {
-	columns: 2;
-	column-gap: 2.5em;
+/* Share by tin and class: a block per tin, its bars under the names. Opening several
+   tins scrolls inside the box. */
+#qos-lv-sh-b {
+	max-height: 31em;
+	overflow-y: auto;
 }
 
-#qos-lv .qos-lv-share > div {
-	break-inside: avoid;
-	margin: 0;
-	padding: .2em 0 .5em;
+#qos-lv .qos-lv-share {
+	display: grid;
+	grid-template-columns: repeat(var(--qos-n, 4), minmax(0, 1fr));
+	gap: .6em 2.2em;
 }
 
 #qos-lv .qos-lv-share .qos-lv-bar {
-	grid-template-columns: minmax(7em, 15em) minmax(0, 1fr) 3.6em;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-content: start;
+	gap: .15em .6em;
+	margin: .35em 0;
+	line-height: 1.35;
+}
+
+#qos-lv .qos-lv-share .qos-lv-bar > div {
+	grid-row: 2;
+	grid-column: 1 / -1;
 }
 
 #qos-lv .qos-lv-tin > span {
 	font-weight: 600;
 }
 
-#qos-lv .qos-lv-cls > span {
+#qos-lv .qos-lv-share .qos-lv-cls {
 	padding-left: 1.2em;
 }
 
-#qos-lv .qos-lv-cls > div {
-	height: .3em;
+#qos-lv .qos-lv-share .qos-lv-cls > div {
+	height: .2em;
 }
 
 #qos-lv .qos-lv-cls > div i {
@@ -5452,6 +5473,27 @@ JSEOF
 
 #qos-lv .qos-lv-cls b {
 	font-weight: normal;
+}
+
+#qos-lv .qos-lv-more {
+	width: auto;
+	height: auto;
+	min-height: 0;
+	margin: 0;
+	padding: .1em 1.35em;
+	font: inherit;
+	font-size: .9em;
+	line-height: 1.5;
+	text-transform: none;
+	color: var(--primary-color-high, inherit);
+	background: none;
+	border: 0;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+#qos-lv .qos-lv-more:hover {
+	text-decoration: underline;
 }
 
 #qos-lv .qos-lv-spark {
@@ -5468,8 +5510,17 @@ JSEOF
 }
 
 @media (max-width: 900px) {
+	#qos-lv-sh-b {
+		max-height: none;
+	}
+
 	#qos-lv .qos-lv-share {
-		columns: 1;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		column-gap: 1.2em;
+	}
+
+	#qos-lv .qos-lv-share > :only-child {
+		grid-column: 1 / -1;
 	}
 
 	#qos-lv .qos-lv-kpi {
