@@ -1880,7 +1880,8 @@ return view.extend({
 		// Save writes to the section shown here, whatever the config holds by then.
 		// Blank when the file is there but did not load: a save would clear the options in it.
 		self._qs={sn:sn,bw:w.bandwidth,blank:!uci.state.values.qosify&&(!ctx.files||!!ctx.files.config),dataset:{orig:'1'}};
-		stampFile(self._qs,ctx.cfgStat);
+		// The form shows the last values that loaded, so a save asks first when these are not in the file.
+		stampFile(self._qs,CFG_BAD?null:ctx.cfgStat);
 		var enChecked=(w['.name']!=null&&!uciBool(w.disabled,false));
 		function chk(name,val){return E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'q-'+name,'data-q':name,'checked':val?'checked':null});}
 		function txt(name,val,ph){return E('input',{'type':'text','class':'cbi-input-text','id':'q-'+name,'data-q':name,'value':val||'','placeholder':ph||''});}
@@ -4420,7 +4421,7 @@ return view.extend({
 			var disk=r[0];
 			if(disk==null)return;
 			// The app's own write is no reason to ask before a quick settings save.
-			if(self._qs&&!old)stampFile(self._qs,r[1]);
+			if(self._qs&&!old&&!CFG_BAD)stampFile(self._qs,r[1]);
 			var dirty=(el.dataset.orig!=null&&el.value!==el.dataset.orig);
 			if(dirty&&el.value!==disk){
 				// The file still holds the text last loaded or saved: only the editor moved on.
