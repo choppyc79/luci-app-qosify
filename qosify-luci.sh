@@ -2263,21 +2263,16 @@ return view.extend({
 				])
 			],{'class':'qos-box','id':'qos-ad-bk'}),
 			sect(_('Maintenance'),[
-				sdesc(_('Re-runs the daemon\'s own device pass.')),
-				gridTable([_('Action'),_('Description')],[
-					[_('Re-check devices'),_('Every shaped section is looked up again, one whose device now exists is started and one whose device has gone is stopped. Nothing is reported back by the call — the result shows in the Service table on the Overview tab.')]
-				]),
-				E('div',{'class':'cbi-page-actions'},
-					E('button',{'class':'cbi-button cbi-button-action','id':'qos-btn-chkdev','click':function(){return self.checkDevices();}},_('Check Devices')))
+				E('div',{'class':'qos-inline'},[
+					E('span',{'class':'qos-inline-txt'},_('Looks up every shaped device again: one that now exists is started and one that has gone is stopped. The result shows in the Service table on the Overview tab.')),
+					E('button',{'class':'cbi-button cbi-button-action','id':'qos-btn-chkdev','click':function(){return self.checkDevices();}},_('Check Devices'))
+				])
 			],box),
 			sect(_('Defaults'),[
-				sdesc(_('Restore qosify defaults and make %s the only active rules file. Other rules files stay on disk. Shaping is left disabled.').format(DEFAULT_RULES)),
-				gridTable([_('File'),_('Replaced with')],[
-					[E('code',{},UCI_PATH),_('qosify package template')],
-					[E('code',{},RULES_PATH),_('qosify package template')]
-				]),
-				E('div',{'class':'cbi-page-actions'},
-					E('button',{'class':'cbi-button cbi-button-negative','click':function(){return self.resetDefaults();}},_('Reset')))
+				E('div',{'class':'qos-inline'},[
+					E('span',{'class':'qos-inline-txt'},_('Replaces %s and %s with the qosify package templates and makes %s the only active rules file. Other rules files stay on disk. Shaping is left disabled.').format(UCI_PATH,RULES_PATH,DEFAULT_RULES)),
+					E('button',{'class':'cbi-button cbi-button-negative','click':function(){return self.resetDefaults();}},_('Reset'))
+				])
 			],box)
 		]);
 	},
@@ -4183,6 +4178,21 @@ JSEOF
 
 #qos-ad .cbi-page-actions::after {
 	content: none;
+}
+
+/* A one-line explanation with its button beside it, in place of a one-row table. */
+#qos-ad .qos-inline {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: .5em var(--qos-gap);
+}
+
+#qos-ad .qos-inline-txt {
+	flex: 1 1 20em;
+	min-width: 0;
+	opacity: .85;
 }
 
 /* Bootstrap floats an action button left; every Advanced button sits right. */
