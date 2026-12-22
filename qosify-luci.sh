@@ -2253,8 +2253,8 @@ return view.extend({
 				E('div',{'id':'qos-ad-files'},[self.fileTable(ctx.files)]),
 				E('div',{'class':'cbi-page-actions'},[
 					self.newRuleButton(),' ',
-					E('button',{'class':'cbi-button cbi-button-apply','id':'qos-ad-apply','disabled':'','click':function(){return self.applyStaged();}},_('Upload & Apply')),' ',
-					E('button',{'class':'cbi-button cbi-button-action','data-ro-ok':'1','click':function(){
+					E('button',{'class':'cbi-button cbi-button-apply','id':'qos-ad-apply','disabled':'','title':_('Pick a file with Upload first'),'click':function(){return self.applyStaged();}},_('Upload & Apply')),' ',
+					E('button',{'class':'cbi-button','data-ro-ok':'1','click':function(){
 						var button=this;
 						button.disabled=true;
 						return self.downloadBackup().finally(function(){button.disabled=false;});
@@ -2326,8 +2326,9 @@ return view.extend({
 
 	fileTable:function(index){
 		var self=this,act=activeRuleNames(index)||[],known=activeRuleNames(index)!=null;
-		function btn(label,cls,off,fn){
-			return E('button',{'class':'cbi-button '+cls+' qos-fbtn','disabled':off||self.readonly?'':null,'click':fn},label);
+		function btn(label,cls,off,fn,lbl){
+			var tip=lbl?lbl:null;
+			return E('button',{'class':'cbi-button '+cls+' qos-fbtn','disabled':off||self.readonly?'':null,'title':tip,'aria-label':tip,'click':fn},label);
 		}
 		function row(name,path,status,entries,st,rules){
 			var on=rules&&act.indexOf(name)>=0;
@@ -2344,11 +2345,11 @@ return view.extend({
 				E('span',{'class':'qos-facts'},[
 					// Only a rules file in /etc/qosify can be active; the config row keeps an
 					// empty slot so the other buttons stay in their columns.
-					rules?btn(on?_('Active'):_('Make active'),'cbi-button-action',on||!known,function(){return self.useRuleFile(name);}):
+					rules?btn(on?_('Active'):_('Make active'),'cbi-button-action'+(on?' qos-fon':''),on||!known,function(){return self.useRuleFile(name);},on?_('%s is the active rules file').format(name):_('Make %s active').format(name)):
 						E('span',{'class':'qos-fbtn qos-fgap','aria-hidden':'true'}),
 					self.dlBtn(name),
-					fi,btn(_('Upload'),'',!canUp,function(){fi.click();}),
-					btn(_('Delete'),'cbi-button-negative',!rules||name===DEFAULT_RULES,function(){return self.deleteRuleFile(name);})
+					fi,btn(_('Upload'),'',!canUp,function(){fi.click();},_('Upload over %s').format(name==='qosify'?UCI_PATH:name)),
+					btn(_('Delete'),'cbi-button-negative',!rules||name===DEFAULT_RULES,function(){return self.deleteRuleFile(name);},name===DEFAULT_RULES?_('%s is the base set and cannot be deleted').format(name):_('Delete %s').format(name))
 				])];
 		}
 		self.staged.forEach(function(f,name){
@@ -2594,7 +2595,8 @@ return view.extend({
 
 	dlBtn:function(name){
 		var self=this;
-		return E('button',{'class':'cbi-button cbi-button-action','data-ro-ok':'1','click':function(){
+		var tip=_('Download %s').format(name==='qosify'?UCI_PATH:name);
+		return E('button',{'class':'cbi-button cbi-button-action','data-ro-ok':'1','title':tip,'aria-label':tip,'click':function(){
 			return readConfig(name).then(function(file){
 				self.downloadBlob(new Blob([configBytes(file.data)],{type:'application/octet-stream'}),name);
 			}).catch(function(e){
@@ -4440,6 +4442,15 @@ JSEOF
    the first fit. Width is on the id so the theme's textarea width cannot win,
    and resize: both keeps a wrong width correctable. */
 #qos-st-pre {
+/* The Active button is a state, not a missing action, so it stays readable. */
+#qos-ad-bk .qos-fon:disabled {
+	opacity: 1;
+	color: var(--text-color-high, inherit);
+	background: transparent;
+	border-color: var(--qos-bd);
+	cursor: default;
+}
+
 	margin: 0;
 	padding: .75em;
 	overflow: auto;
