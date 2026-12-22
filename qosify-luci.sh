@@ -2321,7 +2321,8 @@ return view.extend({
 
 	// Sizes the open editor so the page fits the window. At the window's height the
 	// page overflows by exactly what sits above and below the editor, so the space
-	// left is the window less that: 2 * innerHeight - scrollHeight.
+	// left is the window less that. Material and footstrap's sidebar layout scroll a
+	// box inside the page, not the document, so the overflow is read there too.
 	// Measured on the next frame, never in the handler: ui.tabs.switchTab() walks the
 	// panes in document order and fires cbi-tab-active from inside that loop, so every
 	// pane after the new one is still data-tab-active when it runs. Coming back from
@@ -2337,7 +2338,10 @@ return view.extend({
 			var ta=$({cf:'qos-config-ta',ru:'qos-rules-ta'}[self.currentTab]),w=window.innerHeight;
 			if(!ta||!ta.offsetParent)return;
 			ta.style.height=w+'px';
-			ta.style.height=Math.max(160,2*w-document.documentElement.scrollHeight)+'px';
+			var over=document.documentElement.scrollHeight-w,e;
+			for(e=ta.parentNode;e!==document.body;e=e.parentNode)
+				if(/auto|scroll/.test(getComputedStyle(e).overflowY))over=Math.max(over,e.scrollHeight-e.clientHeight);
+			ta.style.height=Math.max(160,w-over)+'px';
 		});
 	},
 
