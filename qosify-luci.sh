@@ -164,8 +164,9 @@ EOF
 # qdisc, the bpf filters and the ifb device but not clsact, and before 16c95b0
 # main() never called qosify_dns_stop(), so ifb-dns stays up. A crash, a SIGKILL or a respawn
 # loop leaves the rest too. This script deliberately only touches the devices of
-# enabled qosify sections, the ifb names qosify derives from them and qosify's
-# own ifb-dns -- never a qdisc or ifb qosify did not create.
+# enabled qosify sections, devices that still carry a qosify_ filter, the ifb
+# names qosify derives from them and qosify's own ifb-dns -- never a qdisc or
+# ifb qosify did not create.
 #
 # `cleanup wait` is for a package removal: qosify is stopped by its own prerm,
 # which may run after ours, so the device names are read now and the sweep waits
@@ -291,6 +292,13 @@ fi
 
 # clear_dev would also take the qdiscs of a running qosify.
 pidof qosify >/dev/null && exit 0
+
+# An interface that moved to another device while qosify kept it active is in no
+# section under the old name; only the filters left on that device still show it.
+for dev in /sys/class/net/*; do
+	dev="${dev##*/}"
+	if qosify_filter "$dev" egress || qosify_filter "$dev" ingress; then DEVS="$DEVS $dev"; fi
+done
 
 for dev in $DEVS; do clear_dev "$dev"; done
 
