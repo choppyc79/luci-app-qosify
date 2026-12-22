@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.52 — 2026-12-22
+
+- **Rules**: The rules file select and the tick box are in the Rules editor title bar. The tick box now reads Make
+  active on save.
+
 ## v3.2.51 — 2026-12-22
 
 - **Live**: Share by tin and class has a block per tin in a fixed place, with its three busiest classes. The rest open
