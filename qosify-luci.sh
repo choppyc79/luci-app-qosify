@@ -944,6 +944,9 @@ var callQosifyRemove=rpc.declare({object:'qosify',method:'remove',params:DYN_KEY
 var callQosifyStatsReset=rpc.declare({object:'qosify',method:'get_stats',params:['reset'],expect:{'':{}},reject:true});
 // dump type_name to the add/remove argument it came from.
 var DYN_ARG={ipv4_addr:'ipv4',ipv6_addr:'ipv6',tcp_port:'tcp_port',udp_port:'udp_port',dns:'dns'};
+// dump puts ports last and lists addresses learned from DNS as user entries, so ports and
+// patterns are listed first and the MAP_ROWS cut falls on the addresses.
+var DYN_ORD={tcp_port:0,udp_port:1,dns:2,ipv4_addr:3,ipv6_addr:4};
 function dynArgs(k,v){return DYN_KEYS.map(function(x){return x===k?[v]:undefined;});}
 var callIfStatus=rpc.declare({
 	object:'network.interface',
@@ -2473,7 +2476,8 @@ return view.extend({
 				!dumpFits(self.ruleFiles)?_('Not listed: the rules cover too many ports for dump to answer.'):_('dump did not answer.')));
 			return;
 		}
-		rows=(r.entries||[]).filter(function(e){return e&&e.user&&DYN_ARG[e.type];}).slice(0,MAP_ROWS+1);
+		rows=(r.entries||[]).filter(function(e){return e&&e.user&&DYN_ARG[e.type];})
+			.sort(function(a,b){return DYN_ORD[a.type]-DYN_ORD[b.type];}).slice(0,MAP_ROWS+1);
 		if(!rows.length){box.qosSig=null;dom.content(box,emP(_('No dynamic entries.')));return;}
 		sig=rows.map(function(e){return [e.type,e.addr,e.dscp,e.file].join(',');}).join('\n');
 		if(box.qosSig!==sig){
