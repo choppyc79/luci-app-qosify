@@ -3325,14 +3325,14 @@ return view.extend({
 	// priority first, and under it a row per class, busiest first, its bar against
 	// the busiest class's. Tins and classes without traffic are left out. One
 	// auto-layout table, so the names and figures keep their width and the bars
-	// take the rest. Rebuilt only when the tins, the classes, their order or the
-	// unit change; otherwise figures and widths are set in place.
+	// take the rest. Rebuilt only when the mode, the tins, the classes, their marks or
+	// order or the unit change; otherwise figures and widths are set in place.
 	drawGroups:function(box,rows,mode){
 		var grp=[],by={},max=0,c=box.qosChart,sig,n=TIN_COLORS[mode].length,b=rows.unit==='bytes';
 		function set(el,v){if(el.textContent!==v)el.textContent=v;}
 		function fig(v){return b?'%1024.2mB'.format(v):Number(v).toLocaleString();}
 		function pct(v){return fmtShare(rows.total?v/rows.total*100:0);}
-		function names(l){return l.map(function(r){return r.name;}).join();}
+		function names(l){return l.map(function(r){return r.name+' '+r.mark;}).join();}
 		if(!rows.length){box.qosChart=null;dom.content(box,emP(_('No per-class counters.')));return;}
 		rows.forEach(function(r){
 			var g=by[r.tin];
@@ -3346,7 +3346,7 @@ return view.extend({
 		grp.forEach(function(g){
 			g.rows.sort(function(x,y){return y.v-x.v||y.rk-x.rk||(x.name<y.name?-1:1);});
 		});
-		sig=['tin',rows.unit].concat(grp.map(function(g){return g.tin+':'+names(g.rows);})).join('\n');
+		sig=['tin',mode,rows.unit].concat(grp.map(function(g){return g.tin+':'+names(g.rows);})).join('\n');
 		if(!c||c.sig!==sig){
 			var trs=[E('tr',{'class':'tr table-titles'},[E('th',{'class':'th left'},_('tin / class')),E('th',{'class':'th qos-bar'}),
 				E('th',{'class':'th qn'},unitLabel(rows.unit)),E('th',{'class':'th qn'},_('share'))])];
