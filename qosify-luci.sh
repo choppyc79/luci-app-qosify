@@ -5496,6 +5496,11 @@ return baseclass.extend({
 	// and device gets a box. The qosify object goes with the daemon, so an
 	// unanswered status call only reads unknown while it runs.
 	render:function(d){
+		// index.js hides a card that renders null: here with no call answered (no ACL)
+		// or no qosify init script, as the app's menu entry is hidden then. It leaves a
+		// card already drawn as it stands, so from then on the rows say what is missing.
+		if(!this._on&&(d[1]!==null?!d[1].qosify:d[0]===null&&d[2]===null&&d[3]===null))return null;
+		this._on=true;
 		var run=d[0]!==null?isRunning(d[0]):null,rc=d[1]&&d[1].qosify,st=d[2]||(run===false?{}:null),n=0,all=[],wan=[],
 			files=d[4]&&d[4].files,
 			nl=files&&!files.some(function(f){return f.loaded==null;})?files.filter(function(f){return f.loaded;}):null;
