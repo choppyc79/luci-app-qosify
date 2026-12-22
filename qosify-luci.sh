@@ -1591,27 +1591,36 @@ return view.extend({
 		]);
 	},
 
-	// Two boxes side by side, then a box per interface: the table rows of the old
-	// Service table, split so each box stays short. The boxes are theme sections.
+	// A 2 x 2 grid of boxes: Service and Rules, then each interface and the
+	// Counters. The table rows of the old Service table, split so each box stays
+	// short. The boxes are theme sections.
 	buildSvcSect:function(ctx){
-		var n=this.svcNodes(ctx),boxes=[E('div',{'class':'qos-two'},[
-			E('div',{'class':'cbi-section'},[E('h3',{},_('Service')),kvTable([
+		var n=this.svcNodes(ctx),files=ctx.files&&ctx.files.files,
+			nl=files&&!files.some(function(f){return f.loaded==null;})?files.filter(function(f){return f.loaded;}).length:null,
+			st=ctx.stats,mapN=st&&st.ebpf_map_entries!=null?Number(st.ebpf_map_entries).toLocaleString():'-';
+		function box(title,rows,extra){
+			return E('div',{'class':'cbi-section'},[E('h3',{},title),kvTable(rows,null,'qos-svc-tbl')].concat(extra||[]));
+		}
+		return [E('div',{'class':'qos-two'},[
+			box(_('Service'),[
 				kvRow(_('Status'),n.run),
 				kvRow(_('Uptime'),n.up),
-				kvRow(_('Autostart'),n.auto)
-			],null,'qos-svc-tbl')]),
-			E('div',{'class':'cbi-section'},[E('h3',{},_('Rules')),kvTable([
-				kvRow(_('Active rule set'),this.ruleSetNode(ctx)),
-				kvRow(_('Shaping'),n.shaped),
+				kvRow(_('Autostart'),n.auto),
 				kvRow(_('Init script'),n.init)
-			],null,'qos-svc-tbl')])
-		])];
-		return boxes.concat(this.ifaceBoxes(ctx));
+			]),
+			box(_('Rules'),[
+				kvRow(_('Active rule set'),this.ruleSetNode(ctx)),
+				kvRow(_('Rules files'),nl==null?'-':_('%d of %d loaded').format(nl,files.length)),
+				kvRow(_('Shaping'),n.shaped),
+				kvRow(_('Map entries'),mapN)
+			])
+		].concat(this.ifaceBoxes(ctx),[this.cntBox(ctx)]))];
 	},
 
 	// ubus call qosify status lists each interface and device with its ifname and
 	// whether ingress and egress are shaped; the rates come from the config, as
 	// qosify.init does: the direction's bandwidth, else bandwidth, else unlimited.
+	// Without the config section the rate is not known, so only yes is shown.
 	ifaceBoxes:function(ctx){
 		var out=[];
 		['interfaces','devices'].forEach(function(g){
@@ -1619,21 +1628,37 @@ return view.extend({
 			function sect(name){
 				return uci.sections('qosify',g==='devices'?'device':'interface').filter(function(x){return x.name===name&&!/^(1|on|true|yes|enabled)$/.test(x.disabled);})[0]||null;
 			}
-			function cell(l,v){return E('div',{'class':'qos-cell'},[E('span',{},l),E('b',{},tx(v))]);}
-			function dir(on,s,k2){return !on?_('no'):_('yes')+' - '+((s&&(s['bandwidth_'+k2]||s.bandwidth))||_('unlimited'));}
+			function dir(on,s,k2){
+				return !on?_('no'):!s?_('yes'):_('yes')+' - '+(s['bandwidth_'+k2]||s.bandwidth||_('unlimited'));
+			}
 			for(k in t){
 				e=t[k]||{};
 				var s=sect(k);
 				out.push(E('div',{'class':'cbi-section'},[E('h3',{},(g==='devices'?_('device %s'):_('interface %s')).format(k)),
-					E('div',{'class':'qos-wan'},[
-						cell(_('State'),badge(e.active?'success':'danger',e.active?_('active'):_('inactive'))),
-						cell(_('Device'),E('code',{},[e.ifname||'-'])),
-						cell(_('Ingress'),dir(e.ingress,s,'down')),
-						cell(_('Egress'),dir(e.egress,s,'up'))
-					])]));
+					kvTable([
+						kvRow(_('State'),badge(e.active?'success':'danger',e.active?_('active'):_('inactive'))),
+						kvRow(_('Device'),E('code',{},[e.ifname||'-'])),
+						kvRow(_('Ingress'),dir(e.ingress,s,'down')),
+						kvRow(_('Egress'),dir(e.egress,s,'up'))
+					],null,'qos-svc-tbl')]));
 			}
 		});
 		return out;
+	},
+
+	// The busiest classes from get_stats, by packets, with their share, and the DNS
+	// cache. Only what the reply holds is shown: 24.10 sends one table per class at
+	// the top level, master a classes table, and some builds have no get_stats.
+	cntBox:function(ctx){
+		var st=ctx.stats,cls=st&&st.classes,k,rows=[],total=0,note=null;
+		if(st&&!cls){cls={};for(k in st)if(this.isCounter(st[k]))cls[k]=st[k];}
+		for(k in cls)if(cls[k]&&cls[k].packets!=null){rows.push([k,Number(cls[k].packets)||0]);total+=Number(cls[k].packets)||0;}
+		rows.sort(function(a,b){return b[1]-a[1]||(a[0]<b[0]?-1:1);});
+		if(st&&st.dns_cache)note=E('p',{'class':'qos-cn-note'},_('DNS cache: %d hits, %d misses').format(st.dns_cache.hits||0,st.dns_cache.misses||0));
+		return E('div',{'class':'cbi-section qos-cnt'},[E('h3',{},_('Counters')),
+			gridTable([_('Class'),_('Packets'),_('Share')],rows.slice(0,4).map(function(r){
+				return [r[0],r[1].toLocaleString(),total?Math.round(r[1]*100/total)+'%':'-'];
+			}),st?_('No counters yet'):ctx.running===false?_('qosify is not running'):_('get_stats did not answer')),note]);
 	},
 
 	buildCfgSect:function(ctx){
@@ -3947,7 +3972,8 @@ return view.extend({
 			callRcList('qosify',true).catch(nul),
 			callQosifyStatus().catch(nul),
 			listConfigs().then(fillRuleCounts).catch(nul),
-			withFiles?readConfigText('qosify').catch(nul):null
+			withFiles?readConfigText('qosify').catch(nul):null,
+			callQosifyStats().catch(nul)
 		]).then(function(d){
 			var rc=d[1]&&d[1].qosify;
 			var running=d[0]!==null?isRunning(d[0]):null;
@@ -3966,6 +3992,7 @@ return view.extend({
 				files:d[3],
 				cfgStat:d[3]&&d[3].config,
 				cfgRaw:d[4],
+				stats:d[5]&&!d[5].error?d[5]:null,
 				qstatus:null
 			};
 			if(withFiles){
@@ -4325,46 +4352,33 @@ JSEOF
 	width: 10em;
 }
 
-/* Service and Rules side by side, one column on a phone; the interface box under
-   them spreads its four facts across the width. */
+/* Four boxes in two columns, one column on a phone. */
 #qos-svc-sect .qos-two {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(20em, 1fr));
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: var(--qos-gap);
 }
 
-#qos-svc-sect .cbi-section {
-	margin-top: 0;
-	margin-bottom: var(--qos-gap);
+#qos-svc-sect .qos-two > .cbi-section {
+	margin: 0;
 }
 
-#qos-svc-sect .qos-two .cbi-section {
-	margin-bottom: 0;
+#qos-svc-sect .qos-cnt .table .th:nth-child(n+2),
+#qos-svc-sect .qos-cnt .table .td:nth-child(n+2) {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
 }
 
-#qos-svc-sect .qos-two + .cbi-section {
-	margin-top: var(--qos-gap);
-}
-
-#qos-svc-sect .qos-wan {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(10em, 1fr));
-	gap: .75em 1.5em;
-	padding: var(--qos-pad);
-	border: 1px solid var(--qos-bd);
-	border-radius: var(--qos-r);
-}
-
-#qos-svc-sect .qos-cell > span {
-	display: block;
+#qos-svc-sect .qos-cn-note {
+	margin: .5em 0 0;
 	opacity: .7;
 	font-size: .9em;
-	margin-bottom: .2em;
 }
 
-#qos-svc-sect .qos-cell {
-	font-variant-numeric: tabular-nums;
-	min-width: 0;
+@media (max-width: 700px) {
+	#qos-svc-sect .qos-two {
+		grid-template-columns: minmax(0, 1fr);
+	}
 }
 
 /* Files: a fixed first column, status centred, the figures and dates right-aligned. */
