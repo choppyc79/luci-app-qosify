@@ -5229,13 +5229,6 @@ JSEOF
 	flex: 1;
 }
 
-#qos-lv .qos-frame > h3 {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: .2em .6em;
-}
-
 #qos-lv .qos-lv-chips {
 	display: flex;
 	flex-wrap: wrap;
@@ -6089,13 +6082,6 @@ JSEOF
 	font-size: 90%;
 }
 
-#qos-dyn-box {
-	height: 24rem;
-	min-height: 6rem;
-	overflow-y: scroll;
-	resize: vertical;
-}
-
 /* Room for the Remove button at any width; the other columns share the rest. */
 #qos-dyn .qbox col:last-child {
 	width: 8.5em !important;
@@ -6163,8 +6149,6 @@ JSEOF
 
 /* A handful of dynamic entries is usual, so the box fits its rows up to the same height. */
 #qos-dyn-box {
-	height: auto;
-	min-height: 0;
 	max-height: 24rem;
 	overflow-y: auto;
 }
