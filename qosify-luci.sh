@@ -5293,7 +5293,7 @@ install_all() {
 	restart_luci_services
 	logger -t qosify-luci "LuCI app installed v$VERSION"
 	echo "[OK] qosify LuCI app installed"
-	echo "[*] Refresh your browser (Ctrl+F5) to load the new menu."
+	echo "[*] Reload LuCI. If Network > qosify is not in the menu, open LuCI in a new tab or log in again."
 }
 
 uninstall_all() {
@@ -5328,7 +5328,7 @@ uninstall_all() {
 	restart_luci_services
 	logger -t qosify-luci "LuCI app and qosify fully removed"
 	echo "[OK] qosify fully uninstalled"
-	echo "[*] Go to the LuCI main page and refresh (Ctrl+F5) — the old /qosify URL no longer exists."
+	echo "[*] Go to the LuCI main page; the old /qosify URL no longer exists. An open tab keeps the menu entry until you open a new tab or log in again."
 }
 
 migrate_pkg() {
@@ -5389,10 +5389,10 @@ migrate_pkg() {
 		fi
 		install_files
 		restart_luci_services
-		echo "[*] Refresh your browser (Ctrl+F5)."
+		echo "[*] Reload the page in your browser."
 		return 1
 	fi
-	echo "[*] Refresh your browser (Ctrl+F5)."
+	echo "[*] Reload the page in your browser."
 }
 
 FEED_URL="https://choppyc79.github.io/luci-app-qosify"
@@ -5492,7 +5492,7 @@ feed_switch() {
 	fi
 	restart_luci_services
 	echo "[*] A newer build you already have stays until this feed reaches its version."
-	echo "[*] Refresh your browser (Ctrl+F5)."
+	echo "[*] Reload LuCI. If Network > qosify is not in the menu, open LuCI in a new tab or log in again."
 }
 
 case "$1" in
