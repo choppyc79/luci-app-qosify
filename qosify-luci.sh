@@ -5374,12 +5374,18 @@ fetch() {
 	fi
 }
 
+# A last line without a newline would run into the line added after it.
+add_line() {
+	[ -z "$(tail -c 1 "$1" 2>/dev/null)" ] || echo >> "$1"
+	echo "$2" >> "$1"
+}
+
 # Keep one line for this feed, so a second run or a switch never leaves both
 # feeds listed (the package manager would then pick the higher version).
 set_feed_line() {
 	[ -f "$1" ] || : > "$1"
 	sed -i "\#$FEED_URL/#d" "$1"
-	echo "$2" >> "$1"
+	add_line "$1" "$2"
 }
 
 feed_switch() {
