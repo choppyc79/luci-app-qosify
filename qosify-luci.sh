@@ -2545,7 +2545,7 @@ return view.extend({
 			],{'class':'qos-box','id':'qos-ad-bk'}),
 			sect(_('Maintenance'),[
 				E('div',{'class':'qos-inline'},[
-					E('span',{'class':'qos-inline-txt'},_('Looks up every shaped device again: one that now exists is started and one that has gone is stopped. The result shows in the Service table on the Overview tab.')),
+					E('span',{'class':'qos-inline-txt'},_('Looks up every shaped device again: one that now exists is started and one that has gone is stopped. The result shows in the interface boxes on the Overview tab.')),
 					E('button',{'class':'cbi-button cbi-button-action','id':'qos-btn-chkdev','click':function(){return self.checkDevices();}},_('Check Devices'))
 				])
 			],box),
@@ -5240,11 +5240,9 @@ JSEOF
 	overflow-y: auto;
 }
 
-/* Quick settings: unboxed, like the Service table above it, with its rows laid
-   out as that table's: the same cell padding, a 33% label column in the theme's
-   normal weight and a line above every row. The control then its hint on one
-   line, so every hint starts in the same column. */
-/* Clear of the Service table above, which ends without a bar of its own. */
+/* Quick settings: unboxed, with a line between the rows, a 33% label column in
+   the theme's normal weight and each hint under its control. */
+/* Clear of the boxes above, which end without a bar of their own. */
 #qos-qs-sect {
 	margin-top: 2em;
 }

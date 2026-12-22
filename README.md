@@ -135,10 +135,15 @@ also send a reload and wait for it, so the page shows the new state straight awa
 
 ### Overview
 
-- **Service** — status (green shaping, amber running but idle, red stopped), uptime, autostart, how
-  many interfaces are shaping, the active rule set, and one row per interface or device with its
-  ingress and egress. When two active entries share one device, as `wan` and `wan6` often do, the
-  second row says so: qosify stops shaping the device when either one stops.
+- **Service** and **Rules** — two boxes: the status (green shaping, amber running but idle, red
+  stopped), uptime, autostart and whether the init script is there; and the active rule set, how many
+  rules files are loaded, how many interfaces are shaping and the entries in qosify's map.
+- **Interface boxes** — one per interface or device, with its state, device, and ingress and egress
+  with the bandwidth set for it (*unlimited* with none, only *yes* when the config has no section for
+  it). When two active entries share one device, as `wan` and `wan6` often do, the second box says so:
+  qosify stops shaping the device when either one stops.
+- **Counters** — the four busiest classes by packets with their share, and the DNS cache hits and
+  misses, as far as the running qosify reports them. The Counters tab has the full list.
 - **Service bar** — **Disable autostart** or **Enable autostart**, Start, Restart, Reload, Reload
   Rules and Stop. **Reload** re-sends the whole config; **Reload Rules** only re-reads the rule
   files, which is all a rules edit needs. A save that removes or disables one of two entries sharing
@@ -282,19 +287,21 @@ qosify is stopped the tab is cleared rather than showing stale numbers.
   written unless all pass. ZIPs made again by a desktop tool (deflated, or under a top folder) work
   too. Encrypted and ZIP64 files are refused.
 - **Maintenance** — **Check Devices** picks up a device that appeared after qosify started, or stops
-  one that has gone, without a restart. The result shows in the Service table on Overview.
+  one that has gone, without a restart. The result shows in the interface boxes on Overview.
 - **Defaults** — **Reset** puts both files back to qosify's defaults and makes `00-defaults.conf`
   the only active rules file, after a confirmation. Other rules files stay on disk and shaping is
   left disabled.
 
 ## Status → Overview
 
-A **qosify** card joins LuCI's Status → Overview page with the Overview tab's service rows: status,
-uptime and autostart, then a row per interface or device with its device and its ingress and egress
-rate (*unlimited* with no bandwidth set, *no* for a direction that is not shaped). Its badges are
-green, yellow and red as in the app on every theme, and it keeps its row lines under footstrap. It
-refreshes with the page at three ubus calls and no forks, hides with the card's **Hide**, and is not
-shown to a user without this app's ACL or when qosify is not installed.
+A **qosify** card joins LuCI's Status → Overview page with three of the Overview tab's boxes side by
+side and an **Open qosify** link: **Service** (status, service state, uptime and autostart), **Rules**
+(how many rules files are loaded and which, how many interfaces are shaping, the init script) and the
+`wan` interface with its state, device, and ingress and egress rate (*unlimited* with no bandwidth
+set, *no* for a direction that is not shaped). Without a `wan` interface every interface and device
+gets a box. Its badges are green, yellow and red as in the app on every theme, and it keeps its row
+lines under footstrap. It refreshes with the page at four ubus calls and no forks, hides with the
+card's **Hide**, and is not shown to a user without this app's ACL or when qosify is not installed.
 
 ## Good to know
 
