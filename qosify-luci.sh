@@ -2555,7 +2555,7 @@ return view.extend({
 		}).then(function(){
 			notify(_('%s is now the active rule set.').format(name),'info');
 		}).catch(function(e){
-			notify(written?_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e):_('Could not switch rule set: %s').format(e),'danger');
+			notify(written||e.written?_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e):_('Could not switch rule set: %s').format(e),'danger');
 		}).then(function(){return self.refreshOverview();}).finally(function(){busyDone();self.unlock();});
 	},
 
@@ -2586,7 +2586,7 @@ return view.extend({
 			}).then(function(){
 				notify(_('%s deleted.').format(name),'info');
 			}).catch(function(e){
-				notify(written?_('%s was deleted, but qosify could not apply it: %s').format(name,e):_('Could not delete %s: %s').format(name,e),'danger');
+				notify(written?_('%s was deleted, but qosify could not apply it: %s').format(name,e):_('Could not delete %s: %s').format(name,e.written?_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e):e),'danger');
 			}).then(function(){return self.refreshOverview();}).finally(function(){busyDone();self.unlock();});
 		});
 	},
@@ -4115,17 +4115,20 @@ return view.extend({
 		if(a&&a.length===1&&a[0]===name)return;
 		if(!rulePattern(name))
 			throw new Error(_('%s cannot be made the active rule set: use only letters, digits, space and . _ + - in the file name.').format(name));
-		var cur=await readConfig('qosify');
+		var cur=await readConfig('qosify'),old=this._qs&&fileMoved(this._qs,cur);
 		var text=setDefaultsList(configText(cur.data),rulePattern(name)),big=sizeError(text);
 		if(big)throw new Error(big);
 		var next=configData(text);
 		var result=await callFileWrite('qosify',next,cur.stamp);
 		if(!result||!result.saved)throw new Error(_('Could not update %s.').format(UCI_PATH));
-		await callUciRevert('qosify');
-		await reloadUci();
-		// The page changed the file itself, so the next config save must not warn about it.
-		// The form still shows the older file when that had changed before this write.
-		await this.reloadEditor('qos-config-ta',UCI_PATH,this._qs&&fileMoved(this._qs,cur));
+		try{
+			await callUciRevert('qosify');
+			await reloadUci();
+		}
+		catch(e){e.written=true;throw e;}
+		// The page changed the file itself, so the next config save must not warn about it,
+		// unless quick settings still show what was there before a change made elsewhere.
+		finally{await this.reloadEditor('qos-config-ta',UCI_PATH,old);}
 	},
 
 	clearCfg:function(){
@@ -4407,7 +4410,7 @@ return view.extend({
 		});
 	},
 
-	reloadEditor:function(id,path,stale){
+	reloadEditor:function(id,path,old){
 		var self=this,el=$(id);
 		if(!el)return Promise.resolve();
 		return Promise.all([
@@ -4417,7 +4420,7 @@ return view.extend({
 			var disk=r[0];
 			if(disk==null)return;
 			// The app's own write is no reason to ask before a quick settings save.
-			if(self._qs&&!stale)stampFile(self._qs,r[1]);
+			if(self._qs&&!old)stampFile(self._qs,r[1]);
 			var dirty=(el.dataset.orig!=null&&el.value!==el.dataset.orig);
 			if(dirty&&el.value!==disk){
 				// The file still holds the text last loaded or saved: only the editor moved on.
