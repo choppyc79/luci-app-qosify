@@ -3,6 +3,17 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.39 — 2026-12-22
+
+- **Overview**: Only Save & Apply is a solid button now; Restart is neutral. The autostart button is named
+  for its action, **Disable autostart** or **Enable autostart**. The quick settings tab **Advanced** is
+  now **More**, the **QoS Enabled** hint is reworded, the Service table's label column is narrower, and
+  the Init script row reads Available instead of showing the file path.
+- **Advanced**: **Download all configs (.zip)** is a neutral button. Each file row's Download, Upload,
+  Delete and Make active buttons say which file they act on, and the Active button stays readable.
+  Maintenance and Defaults are one sentence with their button instead of a table.
+- **Rules**: **Clear** is a plain button, no longer red.
+
 ## v3.2.38 — 2026-12-20
 
 - **Installer**: On apk, `install` and `feed` print a note when the release's own feed carries

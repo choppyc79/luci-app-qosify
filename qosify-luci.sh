@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.38"
+VERSION="3.2.39"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -4442,6 +4442,15 @@ JSEOF
 	visibility: hidden;
 }
 
+/* The Active button is a state, not a missing action, so it stays readable. */
+#qos-ad-bk .qos-fon:disabled {
+	opacity: 1;
+	color: var(--text-color-high, inherit);
+	background: transparent;
+	border-color: var(--qos-bd);
+	cursor: default;
+}
+
 #qos-ad-bk .qos-fclr {
 	padding: 0 .5em;
 	margin-left: .25em;
@@ -4459,15 +4468,6 @@ JSEOF
    the first fit. Width is on the id so the theme's textarea width cannot win,
    and resize: both keeps a wrong width correctable. */
 #qos-st-pre {
-/* The Active button is a state, not a missing action, so it stays readable. */
-#qos-ad-bk .qos-fon:disabled {
-	opacity: 1;
-	color: var(--text-color-high, inherit);
-	background: transparent;
-	border-color: var(--qos-bd);
-	cursor: default;
-}
-
 	margin: 0;
 	padding: .75em;
 	overflow: auto;

@@ -8,7 +8,7 @@ on one page under **Network → qosify**: turn shaping on, set your bandwidth, e
 classification rules, and watch what qosify is doing. Every setting is a real qosify option —
 nothing is added on top.
 
-Current version: **3.2.38** — see [CHANGELOG.md](CHANGELOG.md).
+Current version: **3.2.39** — see [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
@@ -125,7 +125,8 @@ also send a reload and wait for it, so the page shows the new state straight awa
 - **Service** — status (green shaping, amber running but idle, red stopped), uptime, autostart,
   how many interfaces are shaping, the active rule set, and one row per interface or device with
   its ingress and egress.
-- **Service bar** — Autostart, Start, Restart, Reload, Reload Rules and Stop. **Reload** re-sends
+- **Service bar** — **Disable autostart** or **Enable autostart**, Start, Restart, Reload, Reload Rules
+  and Stop. **Reload** re-sends
   the whole config; **Reload Rules** only re-reads the rule files, which is all a rules edit needs.
 - **Files** — the UCI config and all rule files, with whether each is active, its entries, size and
   last change.
@@ -137,7 +138,7 @@ also send a reload and wait for it, so the page shows the new state straight awa
     section's device has more than one queue (never on PPPoE)
   - **Overhead**: overhead preset, plus manual and encapsulation overhead (shown only for
     `manual`), MPU and VLAN tags
-  - **Advanced**: extra CAKE options for ingress, egress or both
+  - **More**: extra CAKE options for ingress, egress or both
 
   All four tabs are the height of the tallest, so switching tabs never moves the page.
 
@@ -161,7 +162,7 @@ values qosify accepts and the defaults it uses when a key is missing.
 ### Rules
 
 qosify loads only the active rule set: the files the UCI `list defaults` names. The app keeps one
-file active at a time and switches between them with **Make active** (Advanced) or the box below.
+file active at a time and switches between them with **Make active** (Advanced tab) or the box below.
 
 The file selector lists the existing `/etc/qosify/*.conf` files and opens `00-defaults.conf` first
 when present. Switching files and refreshing the page status preserve each file's draft during
