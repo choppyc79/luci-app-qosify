@@ -5283,8 +5283,13 @@ uninstall_all() {
 	/etc/init.d/qosify disable 2>/dev/null
 	# A stop leaves clsact and ifb-dns behind; wait for qosify to exit, then sweep.
 	[ -x "$TPL_DIR/cleanup" ] && "$TPL_DIR/cleanup" wait
-	if command -v apk >/dev/null 2>&1; then apk del qosify 2>/dev/null
-	elif command -v opkg >/dev/null 2>&1; then opkg remove qosify 2>/dev/null; fi
+	if command -v apk >/dev/null 2>&1; then apk del qosify
+	elif command -v opkg >/dev/null 2>&1; then opkg remove qosify; fi
+	if command -v qosify >/dev/null 2>&1; then
+		echo "[ERROR] the qosify package was not removed, so the app and its configs were kept; run uninstall again"
+		echo "[*] qosify is stopped and its autostart is off. To keep it: /etc/init.d/qosify enable && /etc/init.d/qosify start"
+		exit 1
+	fi
 	rm -f "$UCI_CONFIG" "$DEFAULTS_FILE"
 	rmdir "$CONFIG_DIR" 2>/dev/null
 	rm -rf "$VIEW_DIR" "$TPL_DIR"
