@@ -135,12 +135,14 @@ also send a reload and wait for it, so the page shows the new state straight awa
 
 ### Overview
 
-- **Service** — status (green shaping, amber running but idle, red stopped), uptime, autostart,
-  how many interfaces are shaping, the active rule set, and one row per interface or device with
-  its ingress and egress.
-- **Service bar** — **Disable autostart** or **Enable autostart**, Start, Restart, Reload, Reload Rules
-  and Stop. **Reload** re-sends
-  the whole config; **Reload Rules** only re-reads the rule files, which is all a rules edit needs.
+- **Service** — status (green shaping, amber running but idle, red stopped), uptime, autostart, how
+  many interfaces are shaping, the active rule set, and one row per interface or device with its
+  ingress and egress. When two active entries share one device, as `wan` and `wan6` often do, the
+  second row says so: qosify stops shaping the device when either one stops.
+- **Service bar** — **Disable autostart** or **Enable autostart**, Start, Restart, Reload, Reload
+  Rules and Stop. **Reload** re-sends the whole config; **Reload Rules** only re-reads the rule
+  files, which is all a rules edit needs. A save that removes or disables one of two entries sharing
+  a device restarts qosify instead, so the other one keeps shaping.
 - **Files** — the UCI config and all rule files, with whether each is active, its entries, size and
   last change.
 - **Quick settings** — edits one interface or device section directly, in four tabs:
@@ -161,14 +163,16 @@ file changed on disk since the page loaded, you are asked first.
 
 ### Config
 
-An editor for `/etc/config/qosify` that checks the config when you save and warns about settings qosify
-will quietly ignore — a section with no `name` or a name over 15 characters, more than 16 classes,
-`nat` without `host_isolate`, manual overhead without `overhead_type manual`, an invalid `mode`,
-rate or overhead value, a non-numeric integer key, both directions off, no bandwidth, or
+An editor for `/etc/config/qosify` that checks the config when you save and warns about settings
+qosify will quietly ignore — a section with no `name` or a name over 15 characters, more than 16
+classes, `nat` without `host_isolate`, manual overhead without `overhead_type manual`, an invalid
+`mode`, rate or overhead value, a non-numeric integer key, both directions off, no bandwidth, a
+codepoint in `dscp_default_tcp` or `dscp_default_udp` (only a class name there marks traffic), or
 `option nat 'true'` (qosify reads that as off; use `1`). A value that reaches `tc`, the overhead
-keys included, may hold only letters, digits, spaces, dots, underscores and hyphens; anything
-else blocks the save. If the file changed on disk since the page loaded, you are asked before it is
-overwritten.
+keys included, may hold only letters, digits, spaces, dots, underscores and hyphens; anything else
+blocks the save. So does a file `uci` cannot read, such as one with a mistyped keyword, a hyphen in
+a section name, or one name used by two section types. If the file changed on disk since the page
+loaded, you are asked before it is overwritten.
 
 **Quick Add** builds `defaults`, `class`, `alias`, `interface` and `device` sections from
 dropdowns, with each option explained underneath. **Reference** lists your classes, the DSCP
@@ -179,20 +183,22 @@ values qosify accepts and the defaults it uses when a key is missing.
 qosify loads only the active rule set: the files the UCI `list defaults` names. The app keeps one
 file active at a time and switches between them with **Make active** (Advanced tab) or the box below.
 
-The file selector lists the existing `/etc/qosify/*.conf` files and opens on the active rule set (the
-first one if several are loaded), or on `00-defaults.conf` when none is known to be active. Switching
-files and refreshing the page status preserve each file's draft during the current page session.
-**Save & Apply** checks the selected file for changes on disk. A file that is not the active rule set
-can be edited and shows a warning. **Make this the active rule set on Save & Apply** is ticked by
-default, so saving switches qosify to that file; untick it to save without switching.
+The file selector lists the existing `/etc/qosify/*.conf` files and opens on the active rule set
+(the first one if several are loaded), or on `00-defaults.conf` when none is known to be active.
+Switching files and refreshing the page status preserve each file's draft during the current page
+session. **Save & Apply** checks the selected file for changes on disk. A file that is not the
+active rule set can be edited and shows a warning. **Make this the active rule set on Save & Apply**
+is ticked by default, so saving switches qosify to that file; untick it to save without switching,
+which leaves the running qosify alone.
 
-**Quick Add** builds one rule at a time for any match qosify supports: TCP/UDP ports and
-ranges, IPv4/IPv6 addresses, `dns:` patterns and regex, `dns_c:` CNAME matches and `dns_q:`
-queried-name matches (accepted by qosify, though its README leaves it out), with an "only if unset"
-option for the `+` prefix. **Mapping file syntax** below it explains each match. Rules are checked
-the way qosify reads them: ports 1–65534 (1–65535 from `b3ee50e`), single addresses (no CIDR), and
-targets that are defined classes or valid DSCP values. A line qosify would skip is reported rather
-than silently saved.
+**Quick Add** builds one rule at a time for any match qosify supports: TCP/UDP ports and ranges,
+IPv4/IPv6 addresses, `dns:` patterns and regex, `dns_c:` and `dns_q:` (qosify loads both like
+`dns:`; its README leaves `dns_q:` out), with an "only if unset" option for the `+` prefix (not
+honoured on 24.10 and 25.12). **Mapping file syntax** below it explains each match. Rules are
+checked the way qosify reads them: ports 1–65534 (1–65535 from `b3ee50e`), single addresses (no
+CIDR), and targets that are defined classes or valid DSCP values. A line qosify would skip is
+reported rather than silently saved, and so is a `dns:` pattern with a capital letter, which qosify
+drops on every second reload.
 
 If a rule names a class that is not defined in `/etc/config/qosify` (`config class`) and is not a
 valid DSCP value, a warning lists the class names after the file is saved or uploaded. The file is
@@ -202,9 +208,13 @@ approach as other OpenWrt free-text editors, which warn about content they canno
 than refusing to save. Problems that would make qosify misread the file, such as binary data or a line
 over 1023 characters, are refused instead.
 
-**Dynamic Entries** sends `ubus call qosify add` straight to the running qosify — not saved,
-gone after its timeout or a restart — and lists the live entries with their remaining timeout
-and a Remove button (`ubus call qosify remove`).
+**Dynamic Entries** sends `ubus call qosify add` straight to the running qosify and lists the live
+entries, ports first, with their remaining timeout and a Remove button (`ubus call qosify remove`).
+Entries are not saved: a restart drops them. A port or dns entry expires after its timeout (`-1` for
+none); an address stays at least 300 s longer, and as long as it has traffic. One on a match from
+the rules file overrides that rule, and once the rules are loaded again it stays until you remove
+it. When the active rules cover more than 7000 ports the entries are not listed, because `ubus call
+qosify dump` cannot answer.
 
 ### Status
 
@@ -215,22 +225,25 @@ refresh interval while the tab is open.
 
 **Measure**, at the top, picks bytes or packets for the donuts, bars and shares.
 
-- **Traffic by CAKE Tin** — CAKE's own counters from `qosify-status`: a donut per direction,
-  upload (egress) and download (ingress), with the total inside and each tin's figure, share and
-  drops beside it; hover a row for its ECN marks. Interfaces running the same mode are added
-  together.
-- **Traffic by Class** — what qosify classified, grouped by the CAKE tin
-  each class's egress codepoint lands in: a row per tin with its total, and under it a row per
-  class, busiest first, with its codepoint and a bar. Only tins and classes with traffic are
-  listed. qosify counts a class before flow detection moves some of its flows to `dscp_prio` or
-  `dscp_bulk`, so such a class is counted in full under its own tin; Traffic by DSCP shows where
-  those flows leave. qosify's `tcp_default`/`udp_default` count as classes unless the
-  default names one. With interfaces in different modes it shows a bar per class instead, and
-  on a phone the bars are left out. Under it, one `get_stats` line with the map entries, last
-  reload and DNS cache (snapshots only). On 24.10 and 25.12 qosify reports packets only per
-  class, so the figures stay in packets there, with a note when Bytes is picked.
-- **DNS Entries** — hits and traffic per `dns:` rule, with a bar each, most traffic first. Only
-  on snapshots (qosify `beeb87e`); on 24.10 and 25.12 the running qosify does not report them.
+- **Traffic by CAKE Tin** — CAKE's own counters from `qosify-status`: a donut per direction, upload
+  (egress) and download (ingress), with the total inside and each tin's figure, share and drops
+  beside it; hover a row for its ECN marks. Interfaces running the same mode are added together. A
+  direction on `cake_mq` is missing: its tin counters are per queue and `qosify-status` prints only
+  the total.
+- **Traffic by Class** — what qosify classified, grouped by the CAKE tin each class's egress
+  codepoint lands in: a row per tin with its total, and under it a row per class, busiest first,
+  with its codepoint and a bar. Only tins and classes with traffic are listed. qosify counts a class
+  before flow detection moves some of its flows to `dscp_prio` or `dscp_bulk`, so such a class is
+  counted in full under its own tin; Traffic by DSCP shows where those flows leave. qosify's
+  `tcp_default`/`udp_default` count as classes unless the default names one, and are placed as CS0:
+  a codepoint there marks nothing. With interfaces in different modes it shows a bar per class
+  instead, and on a phone the bars are left out. Under it, one `get_stats` line with the map
+  entries, last reload and DNS cache (snapshots only). On 24.10 and 25.12 qosify reports packets
+  only per class, so the figures stay in packets there, with a note when Bytes is picked.
+- **DNS Entries** — hits and traffic per `dns:` rule, with a bar each, most traffic first. Only on
+  snapshots (qosify `beeb87e`); on 24.10 and 25.12 the running qosify does not report them. When the
+  active rules cover more than 7000 ports, only rules with traffic are listed, because `dump` cannot
+  answer.
 - **Traffic by DSCP** — traffic per DSCP codepoint from `get_stats`: the codepoints packets
   really leave the classifier with, flow detection included. Only on snapshots.
 - **Reset counters** — `get_stats` with `reset`; the CAKE tin counters belong to `tc` and are kept.
@@ -251,8 +264,9 @@ qosify is stopped the tab is cleared rather than showing stale numbers.
   - **Make active** makes that rules file the only active rule set (rules files only).
   - **Download** saves the file as it is on the router. It works in read-only sessions too.
   - **Upload** picks a replacement file for that row (× removes it). **Upload & Apply** under the
-    table checks every picked file (64 KB max each), writes the config before the rules and reloads
-    qosify once. Uploading `00-defaults.conf` on its own also makes it the only active file.
+    table checks every picked file (47 KB max each, UTF-8 text), writes the config before the rules
+    and reloads qosify once if it loads any of them. Uploading `00-defaults.conf` on its own also
+    makes it the only active file.
   - **Delete** removes an extra rules file. `00-defaults.conf` is the base set and cannot be deleted.
 - **Upload new rules file…** — adds a file in a free slot, `01` to `05`, saved as `NN-name.conf` so
   it sorts after `00-defaults.conf`. It is not active until you use **Make active**, unless
@@ -262,10 +276,11 @@ qosify is stopped the tab is cleared rather than showing stale numbers.
   the standard root-owned directories. A filename containing a backslash produces a ZIP error
   because some extractors interpret it as a directory separator.
 - **Restore from .zip…** — restore a backup ZIP in one go. The config and the `00-defaults.conf` and
-  `01-` to `05-` rules files in it replace the files of the same name and qosify reloads once; other
-  rules files on the router are kept, and anything else in the ZIP is left out with a warning. Each
-  file is checked as an upload is, and nothing is written unless all pass. ZIPs made again by a
-  desktop tool (deflated, or under a top folder) work too. Encrypted and ZIP64 files are refused.
+  `01-` to `05-` rules files in it replace the files of the same name and qosify reloads once if it
+  loads any of them; other rules files on the router are kept, and anything else in the ZIP is
+  listed in the confirmation and left out. Each file is checked as an upload is, and nothing is
+  written unless all pass. ZIPs made again by a desktop tool (deflated, or under a top folder) work
+  too. Encrypted and ZIP64 files are refused.
 - **Maintenance** — **Check Devices** picks up a device that appeared after qosify started, or stops
   one that has gone, without a restart. The result shows in the Service table on Overview.
 - **Defaults** — **Reset** puts both files back to qosify's defaults and makes `00-defaults.conf`
@@ -275,11 +290,11 @@ qosify is stopped the tab is cleared rather than showing stale numbers.
 ## Status → Overview
 
 A **qosify** card joins LuCI's Status → Overview page with the Overview tab's service rows: status,
-uptime and autostart, then a row per interface or device with its device and its ingress and
-egress rate (*unlimited* with no bandwidth set, *no* for a direction that is not shaped). Its
-badges are green, yellow and red as in the app on every theme, and it keeps its row lines under
-footstrap. It refreshes with the page at three ubus calls and no forks, and hides with the card's
-**Hide**.
+uptime and autostart, then a row per interface or device with its device and its ingress and egress
+rate (*unlimited* with no bandwidth set, *no* for a direction that is not shaped). Its badges are
+green, yellow and red as in the app on every theme, and it keeps its row lines under footstrap. It
+refreshes with the page at three ubus calls and no forks, hides with the card's **Hide**, and is not
+shown to a user without this app's ACL or when qosify is not installed.
 
 ## Good to know
 
