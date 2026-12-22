@@ -1693,7 +1693,7 @@ return view.extend({
 		// Reload is the init script's reload_service(), a full ubus config push.
 		// Reload Rules re-reads the mapping files alone and leaves the qdiscs and
 		// interface config untouched -- what a rules edit actually needs.
-		[['start','cbi-button-apply',_('Start')],['restart','cbi-button-action',_('Restart')],
+		[['start','cbi-button-apply',_('Start')],['restart','',_('Restart')],
 		 ['reload','cbi-button-reload',_('Reload')],['maps','cbi-button-reload',_('Reload Rules'),1],
 		 ['stop','cbi-button-negative',_('Stop')]].forEach(function(b){
 			acts.appendChild(document.createTextNode(' '));
@@ -1855,7 +1855,7 @@ return view.extend({
 		this.svcButtons(ctx);
 	},
 
-	// The label is the state, so with the state unknown there is nothing to toggle.
+	// The label is the action, so with the state unknown there is nothing to toggle.
 	// The click reads _auto, so a tick that changes the state changes the action.
 	autoButton:function(ctx,el){
 		this._auto=ctx.enabled;
@@ -1866,9 +1866,9 @@ return view.extend({
 			dom.content(el,_('Unknown'));
 			return;
 		}
-		el.className='cbi-button '+(ctx.enabled?'cbi-button-positive':'cbi-button-negative');
-		el.title=ctx.enabled?_('Click to disable autostart'):_('Click to enable autostart');
-		dom.content(el,ctx.enabled?_('Enabled'):_('Disabled'));
+		el.className='cbi-button';
+		el.title=ctx.enabled?_('Autostart is on. Click to disable it.'):_('Autostart is off. Click to enable it.');
+		dom.content(el,ctx.enabled?_('Disable autostart'):_('Enable autostart'));
 	},
 
 	renderCfgFiles:function(ctx){
