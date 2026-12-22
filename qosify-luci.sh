@@ -1395,7 +1395,7 @@ function matchOk(k){
 	return false;
 }
 function ruleWarn(txt,names){
-	var w=[],bad=[],bare=[],xtra=[],mt=[],lines=(txt||'').split('\n');
+	var w=[],bad=[],bare=[],xtra=[],mt=[],up=[],lines=(txt||'').split('\n');
 	function add(a,v){if(a.length<5&&a.indexOf(v)<0)a.push(v);}
 	for(var i=0;i<lines.length;i++){
 		var l=lines[i],h=l.indexOf('#');
@@ -1407,11 +1407,14 @@ function ruleWarn(txt,names){
 		if(f.length<2){add(bare,String(i+1));continue;}
 		if(f.length>2){add(xtra,String(i+1));continue;}
 		if(!matchOk(f[0]))add(mt,String(i+1));
+		else if(/^dns(_[cq])?:.*[A-Z]/.test(f[0]))add(up,String(i+1));
 		if(!dscpOk(f[1],names))add(bad,f[1].replace(/^\+/,''));
 	}
 	if(bare.length)w.push(_('No DSCP target on line %s — qosify skips single-field lines').format(bare.join(', ')));
 	if(xtra.length)w.push(_('More than two fields on line %s — qosify reads the rest of the line as the DSCP value and skips it').format(xtra.join(', ')));
 	if(mt.length)w.push(_('Match not loaded by qosify on line %s — ports 1-%d, one IPv4/IPv6 address (no CIDR or %%zone), or dns:, dns_c:, dns_q: (a dns:/ regex cannot start with *, +, ? or {)').format(mt.join(', '),portMax()));
+	// __qosify_map_set_entry() looks a pattern up as written but stores it in lower case.
+	if(up.length)w.push(_('Capital letters in the dns pattern on line %s — qosify drops such a pattern on every second reload, so write it in lower case').format(up.join(', ')));
 	if(bad.length)w.push(_('Unknown class/DSCP target: %s').format(bad.join(', '))+(NQB_OK===false&&bad.indexOf('NQB')>=0?' '+_('(this qosify build has no NQB)'):''));
 	return w;
 }
@@ -2309,6 +2312,7 @@ return view.extend({
 	// the value is checked here as the rules file is.
 	dynAdd:function(){
 		var self=this,k=$('qdy-type').value,v=trim($('qdy-val').value),c=$('qdy-dscp').value,t=trim($('qdy-tmo').value);
+		if(k==='dns')v=v.toLowerCase();
 		var ok=k==='ipv4'?ip4Ok(v):k==='ipv6'?ip6Ok(v):k==='dns'?/^\S+$/.test(v):portOk(v);
 		if(!ok){notify(_('"%s" is not a value qosify accepts for %s.').format(v,k),'danger');return;}
 		if(t&&t!=='-1'&&!(/^\d+$/.test(t)&&+t>0&&+t<=INTMAX.timeout)){notify(_('timeout must be 1 to %d seconds, or -1 for never.').format(INTMAX.timeout),'danger');return;}
@@ -3997,6 +4001,7 @@ return view.extend({
 		}
 		// inet_pton(AF_INET6) also takes the IPv4-mapped form, so allow dots here
 		if(ty==='ipv6:'&&!ip6Ok(val)){notify(_('Enter a single IPv6 address (qosify does not accept CIDR or a %zone suffix).'),'danger');return;}
+		if(/^dns/.test(ty))val=val.toLowerCase();
 		var pfx=pr?'+':'';
 		var ta=$('qos-rules-ta');if(!ta)return;
 		var lines=[];
