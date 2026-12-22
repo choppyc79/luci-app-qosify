@@ -1021,7 +1021,7 @@ function runPid(r){
 }
 
 function clsOpt(c){var d=c.ingress===c.egress?c.egress:(c.ingress||'-')+'/'+(c.egress||'-');return c.name+(d?' ('+d+')':'');}
-function trim(s){return (s||'').replace(/^\s+|\s+$/g,'');}
+function trim(s){return (s||'').trim();}
 function $(id){return document.getElementById(id);}
 
 // ingress/egress/nat/host_isolate/autorate_ingress/multiqueue reach the daemon through
@@ -1324,7 +1324,7 @@ function setOpts(txt,type,name,idx,kv){
 	if(!s){
 		var blk=["config "+type+(name?" '"+name+"'":'')];
 		for(k in kv)if(kv[k]!=null)blk.push("\toption "+k+" '"+qv(kv[k])+"'");
-		var t=(txt||'').replace(/\s+$/,'');
+		var t=(txt||'').trimEnd();
 		return (t?t+'\n\n':'')+blk.join('\n')+'\n';
 	}
 	var out=[lines[s.start]],seen={};
