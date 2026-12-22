@@ -1386,7 +1386,8 @@ function ip6Ok(a){
 	try{new URL('http://['+a+']/');return true;}catch(e){return false;}
 }
 function matchOk(k){
-	if(/^(dns|dns_c|dns_q):./.test(k))return true;
+	// musl's regcomp() refuses a pattern that starts with a repetition, so no entry is made.
+	if(/^(dns|dns_c|dns_q):./.test(k))return !/^[^:]*:\/[*+?{]/.test(k);
 	if(/^(tcp|udp):/.test(k))return portOk(k.slice(4));
 	if(k.indexOf(':')>=0)return ip6Ok(k);
 	if(k.indexOf('.')>=0)return ip4Ok(k);
@@ -1409,7 +1410,7 @@ function ruleWarn(txt,names){
 	}
 	if(bare.length)w.push(_('No DSCP target on line %s — qosify skips single-field lines').format(bare.join(', ')));
 	if(xtra.length)w.push(_('More than two fields on line %s — qosify reads the rest of the line as the DSCP value and skips it').format(xtra.join(', ')));
-	if(mt.length)w.push(_('Match not loaded by qosify on line %s — ports 1-%d, one IPv4/IPv6 address (no CIDR or %%zone), or dns:, dns_c:, dns_q:').format(mt.join(', '),portMax()));
+	if(mt.length)w.push(_('Match not loaded by qosify on line %s — ports 1-%d, one IPv4/IPv6 address (no CIDR or %%zone), or dns:, dns_c:, dns_q: (a dns:/ regex cannot start with *, +, ? or {)').format(mt.join(', '),portMax()));
 	if(bad.length)w.push(_('Unknown class/DSCP target: %s').format(bad.join(', '))+(NQB_OK===false&&bad.indexOf('NQB')>=0?' '+_('(this qosify build has no NQB)'):''));
 	return w;
 }
