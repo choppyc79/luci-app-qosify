@@ -991,13 +991,16 @@ var callFileRestore=rpc.declare({object:'qosify.files',method:'restore',params:[
 
 // uci.unload() empties the config until the reply, so the last values stay until then
 // and are kept when the call fails.
+var CFG_BAD=false;
 function reloadUci(){
 	var old=uci.state.values.qosify,p;
 	uci.unload('qosify');
-	p=uci.load('qosify');
+	p=uci.load('qosify').then(function(){CFG_BAD=false;},function(e){CFG_BAD=true;throw e;});
 	if(old)uci.state.values.qosify=old;
 	return p;
 }
+// 0 when the file is empty, or uci cannot parse it.
+function cfgCount(){return CFG_BAD?0:uci.sections('qosify').length;}
 function configPath(name){return name==='qosify'?UCI_PATH:RULES_DIR+name;}
 function listConfigs(){
 	return callFilesList().then(function(result){
@@ -1703,6 +1706,7 @@ return view.extend({
 		self.staged=new Map();
 		self.ruleFiles=null;
 		self.ruleName='';
+		CFG_BAD=false;
 		return Promise.all([
 			uci.load('qosify').catch(function(){return null;}).then(function(r){return r&&mqProbe().then(function(){return r;});}),
 			this.gatherCtx(true),
@@ -2128,14 +2132,13 @@ return view.extend({
 
 	renderCfgFiles:function(ctx){
 		var self=this;
-		// No sections: the file is empty, or uci cannot parse it.
-		var secN=uci.sections('qosify').length,cfgOk=secN>0;
+		var secN=cfgCount();
 		function row(path,st,ok,n){
 			return [E('code',{},path),st?(ok?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):badge('danger',_('Missing')),
 				st?n:'-',st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-'];
 		}
 		return gridTable([_('File'),_('Status'),_('Entries'),_('Size'),_('Modified')],[
-			row(UCI_PATH,ctx.cfgStat,cfgOk,N_(secN,'%d section','%d sections').format(secN))
+			row(UCI_PATH,ctx.cfgStat,secN>0,N_(secN,'%d section','%d sections').format(secN))
 		].concat(ctx.files?ctx.files.files.map(function(file){
 			var state=self.ruleDrafts.get(file.name),c=RULE_COUNTS.get(file.name);
 			var n=state&&state.base!=null&&state.mtime===file.mtime&&state.size===file.size?countRules(state.original):
@@ -2620,7 +2623,7 @@ return view.extend({
 		if(index)self.staged.forEach(function(f,name){
 			if(name!=='qosify'&&!index.files.some(function(x){return x.name===name;}))self.staged.delete(name);
 		});
-		var secN=uci.sections('qosify').length,rows=[row('qosify',UCI_PATH,index&&index.config?(secN?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):badge('danger',_('Missing')),
+		var secN=cfgCount(),rows=[row('qosify',UCI_PATH,index&&index.config?(secN?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):badge('danger',_('Missing')),
 			N_(secN,'%d section','%d sections').format(secN),index&&index.config,false)];
 		if(index)index.files.forEach(function(file){
 			var c=RULE_COUNTS.get(file.name),n=c&&c.size===file.size&&c.mtime===file.mtime?c.n:null;
@@ -2699,8 +2702,7 @@ return view.extend({
 						done.push(name);
 						return callUciRevert('qosify');
 					}).then(function(){
-						uci.unload('qosify');
-						return uci.load('qosify');
+						return reloadUci();
 					});
 				}
 				ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
@@ -3168,7 +3170,7 @@ return view.extend({
 		}
 		return m;
 	},
-	// Cumulative totals since the last reload, EF first and bulk last.
+	// Cumulative totals since the config was last applied, EF first and bulk last.
 	// Grouped and coloured by the tin the class's egress codepoint lands in under
 	// mode, highest priority tin first as the donut tables are, then by codepoint within
 	// a tin. With no single mode to fold by, codepoint order and a colour per name.
@@ -3498,8 +3500,9 @@ return view.extend({
 		set(o.td,rows.some(function(r){return r.drops!=null;})?num(rows.reduce(function(t,r){return t+(r.drops||0);},0)):'-');
 	},
 
-	// Nothing here survives the daemon: get_stats counts since the last reload and
-	// the tin figures come from qdiscs a stop removes. So a stopped qosify clears
+	// Nothing here survives the daemon: get_stats counts since the config was last
+	// applied (DSCP and DNS: since the start) and the tin figures come from qdiscs a
+	// stop removes. So a stopped qosify clears
 	// the charts and drops every box but the notice, as the Status tab does, rather
 	// than leaving the last poll's numbers on screen looking live. _cnDns is reset
 	// with it, or DNS Entries would keep a stale listing until stats return.
@@ -3932,7 +3935,7 @@ return view.extend({
 	updateRuleFiles:function(index){
 		var self=this,controls=self.ruleControls;
 		// The config row of the table shows the sections uci loaded, so they count too.
-		var signature=JSON.stringify([index,uci.sections('qosify').length]);
+		var signature=JSON.stringify([index,cfgCount()]);
 		if(signature===self.ruleFileSignature){
 			self.renderRuleEditor(false);
 			return Promise.resolve();
@@ -4115,8 +4118,7 @@ return view.extend({
 		var result=await callFileWrite('qosify',next,cur.stamp);
 		if(!result||!result.saved)throw new Error(_('Could not update %s.').format(UCI_PATH));
 		await callUciRevert('qosify');
-		uci.unload('qosify');
-		await uci.load('qosify');
+		await reloadUci();
 		// The page changed the file itself, so the next config save must not warn about it.
 		// The form still shows the older file when that had changed before this write.
 		await this.reloadEditor('qos-config-ta',UCI_PATH,this._qs&&fileMoved(this._qs,cur));
@@ -4348,10 +4350,7 @@ return view.extend({
 		return reloadUci().catch(function(){failed=true;}).then(function(){
 			return self.gatherCtx(false);
 		}).then(function(ctx){
-			if(failed){
-				ctx.cfgOk=false;
-				if(ctx.files&&!ctx.files.config)uci.unload('qosify');
-			}
+			if(failed&&ctx.files&&!ctx.files.config)uci.unload('qosify');
 			self.updateSvcTable(ctx);
 			self.fillSect('qos-cfg-sect',self.buildCfgSect(ctx));
 			var bd=$('q-en-badge');
