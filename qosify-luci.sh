@@ -2487,7 +2487,7 @@ return view.extend({
 				E('span',{'class':'qos-facts'},[
 					// Only a rules file in /etc/qosify can be active; the config row keeps an
 					// empty slot so the other buttons stay in their columns.
-					rules?btn(on?_('Active'):_('Make active'),'cbi-button-action'+(on?' qos-fon':''),on||!known,function(){return self.useRuleFile(name);},on?_('%s is the active rules file').format(name):_('Make %s active').format(name)):
+					rules?btn(on?_('Active'):_('Make active'),'cbi-button-action'+(on?' qos-fon':''),on||!known||!rulePattern(name),function(){return self.useRuleFile(name);},on?_('%s is the active rules file').format(name):_('Make %s active').format(name)):
 						E('span',{'class':'qos-fbtn qos-fgap','aria-hidden':'true'}),
 					self.dlBtn(name),
 					fi,btn(_('Upload'),'',!canUp,function(){fi.click();},_('Upload over %s').format(name==='qosify'?UCI_PATH:name)),
@@ -3911,6 +3911,8 @@ return view.extend({
 		if(index&&!index.files.some(function(f){return f.name===name;}))
 			throw new Error(_('%s is no longer on the router.').format(RULES_DIR+name));
 		if(a&&a.length===1&&a[0]===name)return;
+		if(!rulePattern(name))
+			throw new Error(_('%s cannot be made the active rule set: use only letters, digits, space and . _ + - in the file name.').format(name));
 		var cur=await readConfig('qosify');
 		var next=configData(setDefaultsList(configText(cur.data),rulePattern(name)));
 		var result=await callFileWrite('qosify',next,cur.stamp);
