@@ -3253,13 +3253,13 @@ return view.extend({
 			s={t:now,dir:{},pk:{},dns:null};
 			Object.keys(cur.dir).forEach(function(d){
 				var p=prev.dir[d];
-				if(p&&p.length===cur.dir[d].length)s.dir[d]=cur.dir[d].map(function(r,i){
+				if(p&&p.length===cur.dir[d].length&&cur.dir[d].every(function(r,i){return r.bytes>=p[i].bytes;}))s.dir[d]=cur.dir[d].map(function(r,i){
 					var n=Math.max(0,r.bytes-p[i].bytes);
 					return {name:r.name,color:r.color,bytes:n,bps:n*8/dt,drop:Math.max(0,r.drops-p[i].drops),delay:r.delay};});
 			});
 			Object.keys(cur.pk).forEach(function(k){
 				var n;
-				if(!prev.pk[k])return;
+				if(!prev.pk[k]||cur.pk[k].pk<prev.pk[k].pk)return;
 				n=Math.max(0,cur.pk[k].pk-prev.pk[k].pk);
 				s.pk[k]={color:cur.pk[k].color,tin:cur.pk[k].tin,mark:cur.pk[k].mark,n:n,pps:n/dt};
 			});
@@ -3285,7 +3285,7 @@ return view.extend({
 		// After a long pause the newest sample is old, so it says nothing about now.
 		if(last&&last.t!==t1)last=null;
 		function at(x){var a=x.dir[dir];return a&&a.length===rows.length?a:null;}
-		function total(x,d){return !x?null:(x.dir[d]||[]).reduce(function(p,r){return p+r.bps;},0);}
+		function total(x,d){return !x||!x.dir[d]?null:x.dir[d].reduce(function(p,r){return p+r.bps;},0);}
 		function pressed(id,v){Array.prototype.forEach.call($(id).childNodes,function(b){
 			var on=b.getAttribute('data-v')===String(v);
 			b.className='cbi-button'+(on?' cbi-button-action':'');
@@ -3345,7 +3345,7 @@ return view.extend({
 			this.liveTins(sums,span);
 			if(vis.length){
 				this.liveChart('tp',rows.map(function(r,i){
-					return {name:r.name,color:r.color,fill:true,get:function(x){var a=at(x);return a?a[i].bps:0;}};
+					return {name:r.name,color:r.color,fill:true,get:function(x){var a=at(x);return a?a[i].bps:null;}};
 				}),vis,t1,fmtRate,rateUnit);
 				this.liveDonut(sums,total(last,dir));
 				$('qos-lv-tr-u').textContent=span;
@@ -3365,7 +3365,7 @@ return view.extend({
 		});});
 		var seen={},ps=Object.keys(pk).filter(function(k){return pk[k].max>0;}).sort(function(a,b){return pk[b].max-pk[a].max;}).slice(0,6).map(function(k){
 			var c=pk[k].color,n=seen[c]=(seen[c]||0)+1;
-			return {name:k,color:c,dash:n-1,get:function(x){return x.pk[k]?x.pk[k].pps:0;}};
+			return {name:k,color:c,dash:n-1,get:function(x){return x.pk[k]?x.pk[k].pps:null;}};
 		});
 		if(ps.length)this.liveChart('pk',ps,vis,t1,function(v){return Math.round(v).toLocaleString();},function(){return [1,_('packets/s')];});
 		else none('pk',vis.length?_('No class traffic yet.'):wait);
@@ -3391,7 +3391,7 @@ return view.extend({
 	// monotone between samples, so it never passes a value that was not measured.
 	liveChart:function(id,ser,vis,t1,fmt,unit){
 		var lv=this._lv,b=$('qos-lv-'+id+'-b'),W=1000,H=100,w=lv.win*1000,
-			vals=ser.map(function(s){return vis.map(function(x){return Math.max(0,s.get(x)||0);});}),
+			vals=ser.map(function(s){return vis.map(s.get);}),
 			peak=Math.max.apply(null,vals.map(function(a){return Math.max.apply(null,a);})),u=unit(peak),
 			raw=(peak/u[0]||1)/4,e=Math.pow(10,Math.floor(Math.log(raw)/Math.LN10)),q=raw/e,
 			step=(q<=1?1:q<=2?2:q<=2.5?2.5:q<=5?5:10)*e,n=Math.max(1,Math.ceil((peak/u[0]||1)/step-1e-9)),max=step*n*u[0],
@@ -3429,7 +3429,7 @@ return view.extend({
 				svg.appendChild(g);
 			}
 			for(k=1;k<=vis.length;k++){
-				if(k<vis.length&&vis[k].t-vis[k-1].t<120000)continue;
+				if(k<vis.length&&vis[k].t-vis[k-1].t<120000&&vals[j][k]!=null&&vals[j][k-1]!=null)continue;
 				if(k-1>from){
 					if(s.fill)svg.appendChild(svgE('path',{'d':path(vals[j],from,k-1)+'L'+xs[k-1].toFixed(1)+' '+H+'L'+xs[from].toFixed(1)+' '+H+'Z','fill':'url(#qos-lv-g'+j+')'}));
 					el=svgE('path',{'d':path(vals[j],from,k-1),'class':'qos-lv-line'});
@@ -3441,14 +3441,14 @@ return view.extend({
 			}
 		});
 		ser.forEach(function(s,j){
-			plot.appendChild(E('i',{'class':'qos-lv-dot','style':'left:'+(end/W*100)+'%;top:'+Y(vals[j][vis.length-1])+'%;background:'+s.color}));
+			if(vals[j][vis.length-1]!=null)plot.appendChild(E('i',{'class':'qos-lv-dot','style':'left:'+(end/W*100)+'%;top:'+Y(vals[j][vis.length-1])+'%;background:'+s.color}));
 		});
 		plot.appendChild(E('div',{'class':'qos-lv-cur'}));
 		plot.appendChild(E('div',{'class':'qos-lv-tip'}));
-		b.qosMap={vis:vis,ser:ser,vals:vals,xs:xs,W:W,Y:Y,t1:t1,fmt:function(v){return fmt(v/u[0]);}};
+		b.qosMap={vis:vis,ser:ser,vals:vals,xs:xs,W:W,Y:Y,t1:t1,fmt:function(v){return v==null?'-':fmt(v/u[0]);}};
 		$('qos-lv-'+id+'-u').textContent=u[1];
 		// The class names are long and the box is small, so there only the readout names the lines.
-		if(id!=='pk')dom.content($('qos-lv-'+id+'-l'),ser.map(function(s,j){return E('span',{},[liveSw(s),s.name,E('b',{},fmt(vals[j][vis.length-1]/u[0]))]);}));
+		if(id!=='pk')dom.content($('qos-lv-'+id+'-l'),ser.map(function(s,j){return E('span',{},[liveSw(s),s.name,E('b',{},b.qosMap.fmt(vals[j][vis.length-1]))]);}));
 		var ax=[];
 		for(i=div;i>=0;i--)ax.push(E('span',{'style':'left:'+((div-i)/div*100)+'%'},!i?_('now'):lv.win===60?_('-%ds').format(60*i/div):_('-%dm').format(lv.win/60*i/div)));
 		dom.content(b,[plot,E('div',{'class':'qos-lv-ax'},ax)]);
@@ -3471,7 +3471,7 @@ return view.extend({
 			ago=Math.round((m.t1-m.vis[best].t)/1000);
 			cur.style.display=tip.style.display='block';
 			cur.style.left=k+'%';
-			dom.content(cur,m.ser.map(function(s,j){return E('i',{'style':'top:'+m.Y(m.vals[j][best])+'%;border-color:'+s.color});}));
+			dom.content(cur,m.ser.map(function(s,j){return m.vals[j][best]==null?'':E('i',{'style':'top:'+m.Y(m.vals[j][best])+'%;border-color:'+s.color});}));
 			dom.content(tip,[E('div',{'class':'qos-lv-ago'},!ago?_('now'):ago<60?_('%ds ago').format(ago):_('%dm %ds ago').format(Math.floor(ago/60),ago%60))].concat(m.ser.map(function(s,j){
 				return E('div',{},[liveSw(s),E('span',{},[s.name]),E('b',{},m.fmt(m.vals[j][best]))]);
 			})));
