@@ -5394,6 +5394,16 @@ JSEOF
 		display: block;
 	}
 }
+
+/* Material hides table titles below this width and never shows the cells' data-title
+   in their place, which left the Quick Add fields unnamed. */
+@media (max-width: 1152px) {
+	:root:has(link[href*="/luci-static/material"]) #qos-app .qa .td[data-title]::before {
+		content: attr(data-title);
+		font-size: .85em;
+		font-weight: 600;
+	}
+}
 CSSEOF
 	[ -s "$VIEW_DIR/qosify.css" ] || { echo "[ERROR] Failed writing $VIEW_DIR/qosify.css"; exit 1; }
 }
