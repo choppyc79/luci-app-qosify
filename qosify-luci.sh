@@ -371,7 +371,7 @@ install_acl() {
 	cat > "$ACL_DIR/luci-app-qosify.json" << 'EOF' || fail "$ACL_DIR/luci-app-qosify.json"
 {
 	"luci-app-qosify": {
-		"description": "Grant access to LuCI app qosify",
+		"description": "Grant access to LuCI app qosify (write access is close to root access)",
 		"read": {
 			"ubus": {
 				"qosify": [ "status", "get_stats", "dump" ],

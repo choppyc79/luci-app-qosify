@@ -280,6 +280,11 @@ Downloads and Counters still work, apart from Traffic by CAKE Tin. **Reset count
 for them, but rpcd cannot limit `get_stats` by argument, so a read-only session can still zero
 qosify's counters with a direct ubus call.
 
+**Write access is close to root access.** On 24.10 and 25.12 qosify runs the bandwidth, mode and CAKE
+option values through a root shell. The page refuses unsafe values, but a direct ubus call bypasses
+the page, so give this app's write group only to users you trust with root. qosify `143d71d`
+(snapshots) filters these values itself.
+
 **Unknown status** — if rpcd does not answer a status call (often an old ACL after an upgrade), the
 page shows an amber **Unknown** rather than guessing, and a Stop never cleans up on an unanswered
 call. `/etc/init.d/rpcd reload` usually clears it, without logging anyone out.
