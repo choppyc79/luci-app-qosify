@@ -3154,7 +3154,7 @@ return view.extend({
 	// reads, so the first one only sets the baseline. Without write access there is
 	// no qosify-status, so only the class graph and the DNS cache are drawn.
 	tabLive:function(){
-		var self=this,lv=this._lv={samples:[],prev:null,win:60,dir:null,hov:null,paused:false,busy:false,running:null,stats:null};
+		var self=this,lv=this._lv={samples:[],prev:null,win:60,dir:null,hov:null,paused:false,busy:false,stats:null};
 		function seg(id,opts,pick){
 			return E('span',{'class':'qos-lv-seg','id':id},opts.map(function(o){
 				return E('button',{'class':'cbi-button','type':'button','data-ro-ok':'1','data-v':o[0],'click':function(){pick(o[0]);self.liveDraw();}},o[1]);
@@ -3232,6 +3232,8 @@ return view.extend({
 		var lv=this._lv,now=Date.now(),cur={t:now,dir:{},pk:{},dns:null},prev=lv.prev,m=this.cakeModes(),
 			mode=m.length===1&&MODES.indexOf(m[0])>=0?m[0]:null,tins=this.readonly?[]:this.cakeTins(exec&&exec.stdout),s,dt,c;
 		lv.running=running;
+		// An unanswered call says nothing about qosify, so the graphs stay up.
+		if(running==null){this.liveDraw();return;}
 		lv.stats=stats;
 		if(!running){lv.samples=[];lv.prev=null;this.liveDraw();return;}
 		tins.forEach(function(g){
@@ -3294,7 +3296,7 @@ return view.extend({
 		pressed('qos-lv-dir',dir);
 		pressed('qos-lv-win',lv.win);
 		dom.content($('qos-lv-msg'),run===false?E('div',{'class':'alert-message warning'},_('qosify is not running. Start from the Overview tab.')):
-			run==null&&read?E('div',{'class':'alert-message warning'},_('rpcd is not answering for qosify, so the service state is unknown.')):
+			run===null?E('div',{'class':'alert-message warning'},_('rpcd is not answering for qosify, so the service state is unknown.')):
 			self.readonly?emP(_('The tin graphs need write access to read the CAKE counters.')):'');
 		show('qos-lv-dir',!self.readonly);
 		show('qos-lv-kpi',!self.readonly&&run!==false&&(!read||rows.length));
@@ -3302,7 +3304,7 @@ return view.extend({
 		show('qos-lv-tr',!self.readonly);
 		show('qos-lv-dl',!self.readonly);
 		show('qos-lv-row',run!==false);
-		show('qos-lv-ca',run&&lv.stats&&lv.stats.dns_cache);
+		show('qos-lv-ca',run!==false&&lv.stats&&lv.stats.dns_cache);
 		show('qos-lv-sh',run!==false);
 		// The tins and rows the config makes likely, for the size of an empty box.
 		m=m.length===1&&TIN_COLORS[m[0]]?m[0]:'diffserv4';
@@ -3326,7 +3328,7 @@ return view.extend({
 		this.liveKpis(vis,last,dir,rows,total);
 		// The key is there while the graph waits, so the title keeps its height.
 		function key(a){dom.content($('qos-lv-tp-l'),a.map(function(r){return E('span',{},[liveSw(r),r.name,E('b',{},'-')]);}));}
-		if(!run||!read){
+		if(run===false||!read){
 			['tp','tr','dl','sh','pk'].forEach(function(i){none(i,wait);});
 			key(TIN_COLORS[m].map(function(c,i){return {name:(LV_TINS[m]||[])[i]||'Tin '+i,color:c};}).reverse());
 			return;
