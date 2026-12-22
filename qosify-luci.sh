@@ -773,6 +773,7 @@ var ENCAP=['atm','noatm','ptm'];
 var MODES=['diffserv3','diffserv4','diffserv8','besteffort','precedence'];
 var MAP_ROWS=200;
 // DNS Entries on Counters shows this many rows until Show all is pressed.
+var CN_ROWS=8;
 var MAP_TOP=5;
 // codepoints[] in map.c.
 var DSCP_VAL={CS0:0,DF:0,LE:1,CS1:8,AF11:10,AF12:12,AF13:14,CS2:16,AF21:18,AF22:20,
@@ -3121,24 +3122,24 @@ return view.extend({
 		return self._cn;
 	},
 
-	// Tables only; the graphs are on the Live tab. The measure, in the Traffic by
-	// CAKE Tin title, picks what the shares and the order go by; the tables keep
-	// both figures.
+	// Tables only; the graphs are on the Live tab. The measure picks what the shares
+	// and the order go by; the tables keep both figures.
 	tabCounters:function(){
 		var self=this;
 		return E('div',{'id':'qos-cn'},[
+			E('div',{'class':'qos-cn-top'},[E('label',{'for':'qos-cn-unit'},_('Measure')),
+				E('select',{'id':'qos-cn-unit','data-ro-ok':'1','class':'cbi-input-select','change':function(ev){self.cnPk=ev.target.value==='packets';self.redrawCounters();}},
+					[E('option',{'value':'bytes'},_('Bytes')),E('option',{'value':'packets'},_('Packets'))]),
+				E('button',{'class':'cbi-button cbi-button-negative','id':'qos-btn-cnreset','disabled':'',
+					'click':function(){return self.resetCounters();}},_('Reset counters'))]),
 			E('div',{'id':'qos-cn-tiles','class':'qos-cn-tiles','style':'display:none'}),
+			E('div',{'class':'qos-cn-pair','id':'qos-cn-tins','style':'display:none'}),
 			E('div',{'class':'qos-cn-pair'},[
-				sect([_('Traffic by CAKE Tin'),E('span',{'id':'qos-cn-measure'},[E('label',{'for':'qos-cn-unit'},_('Measure')),
-					E('select',{'id':'qos-cn-unit','data-ro-ok':'1','class':'cbi-input-select','change':function(ev){self.cnPk=ev.target.value==='packets';self.redrawCounters();}},
-						[E('option',{'value':'bytes'},_('Bytes')),E('option',{'value':'packets'},_('Packets'))])])],E('div',{'id':'qos-cn-tins'},emP(_('Loading...'))),{'id':'qos-cn-tin-sect','class':'qos-frame','style':'display:none'}),
 				sect(_('Traffic by Class'),[E('div',{'id':'qos-cn-msg'}),E('div',{'id':'qos-cn-cls'}),
 					E('p',{'id':'qos-cn-note','class':'qos-cn-info','style':'display:none'},[_('qosify reports packets only per class.')]),
-					E('div',{'id':'qos-cn-info'})],{'class':'qos-frame'})]),
-			sect(_('Traffic by DSCP'),E('div',{'id':'qos-cn-dscp'}),{'id':'qos-cn-dscp-sect','class':'qos-frame','style':'display:none'}),
-			sect(_('DNS Entries'),E('div',{'id':'qos-cn-map'},emP(_('Loading...'))),{'id':'qos-cn-map-sect','class':'qos-frame','style':'display:none'}),
-			E('div',{'class':'cbi-page-actions'},E('button',{'class':'cbi-button cbi-button-negative','id':'qos-btn-cnreset','disabled':'',
-				'click':function(){return self.resetCounters();}},_('Reset counters')))
+					E('div',{'id':'qos-cn-info'})],{'class':'qos-frame'}),
+				sect(_('Traffic by DSCP'),E('div',{'id':'qos-cn-dscp'}),{'id':'qos-cn-dscp-sect','class':'qos-frame','style':'display:none'})]),
+			sect(_('DNS Entries'),E('div',{'id':'qos-cn-map'},emP(_('Loading...'))),{'id':'qos-cn-map-sect','class':'qos-frame','style':'display:none'})
 		]);
 	},
 
@@ -3671,9 +3672,11 @@ return view.extend({
 			t=box.qosTbl={sig:sig};
 			t.cells=rows.map(function(r){return cols.map(function(c,i){
 				return E('td',{'class':(c[1]?'td qn':'td left')+(c[2]?' qos-opt':'')},i?'':[r.sw?E('span',{'class':'qos-sw','style':'background:'+r.sw}):'',r.c[0]]);});});
+			var top=box.scrollTop;
 			dom.content(box,E('table',{'class':'table qos-tbl'},[E('tr',{'class':'tr table-titles'},cols.map(function(c){
 				return E('th',{'class':(c[1]?'th qn':'th left')+(c[2]?' qos-opt':'')},[c[0]]);}))].concat(rows.map(function(r,i){
 				return E('tr',{'class':'tr'+(r.cls?' '+r.cls:'')},t.cells[i]);}))));
+			box.scrollTop=top;
 		}
 		rows.forEach(function(r,i){
 			var tr=t.cells[i][0].parentNode;
@@ -3681,7 +3684,7 @@ return view.extend({
 			if(tr.title!==(r.tip||''))tr.title=r.tip||'';
 		});
 	},
-	emptyTable:function(box,t){box.qosTbl=null;dom.content(box,t?emP(t):'');},
+	emptyTable:function(box,t){box.qosTbl=null;box.className='';dom.content(box,t?emP(t):'');},
 
 	// Classes and codepoints: packets, bytes where the reply has them, and the
 	// share, busiest first, with a total.
@@ -3696,6 +3699,8 @@ return view.extend({
 		function row(name,m,pk,bytes,share,cls){
 			return {cls:cls,c:[name].concat(mark?[m]:[],[Number(pk).toLocaleString()],by?['%1024.2mB'.format(bytes||0)]:[],[share])};
 		}
+		// Past CN_ROWS the list scrolls in its box, between the headings and the total.
+		box.className=seen.length>CN_ROWS?'qos-cn-scroll':'';
 		this.drawTable(box,cols,seen.map(function(r){
 			return row(r.name,r.mark||'-',r.pk,r.bytes,fmtShare(rows.total?r.v/rows.total*100:0));
 		}).concat([row(_('Total'),'',rows.pk,rows.bytes,'100%','qt')]));
@@ -3722,40 +3727,50 @@ return view.extend({
 	// both directions. A fork that fails keeps the last table rather than
 	// collapsing the section.
 	fillTins:function(running,r){
-		var sect=$('qos-cn-tin-sect'),box=$('qos-cn-tins');
-		if(!sect||!box)return;
-		sect.style.display=running?'':'none';
+		var box=$('qos-cn-tins'),t;
+		if(!box)return;
+		box.style.display=running?'':'none';
 		if(!running)return;
 		if(!this.readonly&&!r&&this._tinOk)return;
 		this._tins=this.readonly?[]:this.cakeTins(r&&r.stdout);
 		this._tinOk=this._tins.length>0;
 		if(!this._tinOk){
-			this.emptyTable(box,this.readonly?_('Requires write access.'):
+			t=this.readonly?_('Requires write access.'):
 				r&&/^qdisc cake_mq /m.test(r.stdout)?_('cake_mq keeps its tin counters per queue and qosify-status prints only the total.'):
-				r&&r.stdout?_('No CAKE tin statistics.'):_('No output.'));
+				r&&r.stdout?_('No CAKE tin statistics.'):_('No output.');
+			box.qosSig=null;
+			dom.content(box,sect(_('Traffic by CAKE Tin'),emP(t),{'class':'qos-frame'}));
 			return;
 		}
 		this.drawTins();
+		this.fillTiles(this._cnCtx);
 	},
 
-	// A row per direction with its totals, and a mode when a direction runs two,
-	// then a row per tin under tc's names, with tc's marks as the tooltip.
+	// A box per direction, and per mode when a direction runs two, download first:
+	// a row per tin under tc's names, with tc's marks as the tooltip, and a total.
+	// Two directions have as many tins each, so the boxes side by side are even.
 	drawTins:function(){
-		var box=$('qos-cn-tins'),t=this._tins,rows=[],self=this;
-		if(!box||!t||!t.length)return;
+		var box=$('qos-cn-tins'),self=this,sig,
+			t=(this._tins||[]).slice().sort(function(a,b){return a.dir===b.dir?0:a.dir==='ingress'?-1:1;});
+		if(!box||!t.length)return;
 		function num(n){return n==null?'-':Number(n).toLocaleString();}
 		function siz(n){return n==null?'-':'%1024.2mB'.format(n);}
-		t.forEach(function(g){
-			var two=t.filter(function(x){return x.dir===g.dir;}).length>1;
+		sig=JSON.stringify(t.map(function(g){return [g.dir,g.mode];}));
+		if(box.qosSig!==sig){
+			box.qosSig=sig;
+			dom.content(box,t.map(function(g){
+				var two=t.filter(function(x){return x.dir===g.dir;}).length>1;
+				return sect([(g.dir==='egress'?_('Upload (egress)'):_('Download (ingress)'))+(two?' '+g.mode:'')],E('div'),{'class':'qos-frame'});
+			}));
+		}
+		t.forEach(function(g,i){
 			self.measure(g);
-			rows.push({cls:'qos-dir',c:[(g.dir==='egress'?_('Upload (egress)'):_('Download (ingress)'))+(two?' '+g.mode:''),num(g.pk),siz(g.bytes),'','',
-				g.some(function(r){return r.drops!=null;})?num(g.reduce(function(n,r){return n+(r.drops||0);},0)):'-']});
-			g.forEach(function(r){
-				rows.push({sw:r.color,tip:r.marks!=null?'marks %d'.format(r.marks):'',
-					c:[r.name,num(r.pk),siz(r.bytes),fmtShare(g.total?r.v/g.total*100:0),fmtDelay(r.delay),num(r.drops)]});
-			});
+			self.drawTable(box.childNodes[i].lastChild,[[_('Tin')],[_('Packets'),1,1],[_('Bytes'),1],[_('Share'),1],[_('Delay'),1],[_('Drops'),1]],g.map(function(r){
+				return {sw:r.color,tip:r.marks!=null?'marks %d'.format(r.marks):'',
+					c:[r.name,num(r.pk),siz(r.bytes),fmtShare(g.total?r.v/g.total*100:0),fmtDelay(r.delay),num(r.drops)]};
+			}).concat([{cls:'qt',c:[_('Total'),num(g.pk),siz(g.bytes),'100%','',
+				g.some(function(r){return r.drops!=null;})?num(g.reduce(function(n,r){return n+(r.drops||0);},0)):'-']}]));
 		});
-		this.drawTable(box,[[_('Tin')],[_('Packets'),1,1],[_('Bytes'),1],[_('Share'),1],[_('Delay'),1],[_('Drops'),1]],rows);
 	},
 
 	// Nothing here survives the daemon: get_stats counts since the config was last
@@ -3768,6 +3783,7 @@ return view.extend({
 		var msg=$('qos-cn-msg'),info=$('qos-cn-info'),
 			nodes=ctx.running&&ctx.stats?this.infoNodes(ctx.stats):null;
 		if($('qos-btn-cnreset'))$('qos-btn-cnreset').disabled=this.readonly||!ctx.running||!ctx.stats;
+		this._cnCtx=ctx;
 		this.fillTiles(ctx);
 		if(!ctx.running){
 			this._cnDns=false;
@@ -3787,11 +3803,16 @@ return view.extend({
 	// 1501e09 (24.10, 25.12), which counts packets only, and the cache and map
 	// figures come from master, so a build without them shows fewer tiles.
 	fillTiles:function(ctx){
-		var box=$('qos-cn-tiles'),st=ctx.running?ctx.stats:null,t=[],rows,c,n;
+		var box=$('qos-cn-tiles'),st=ctx&&ctx.running?ctx.stats:null,t=[],self=this,rows,c,n;
 		if(!box)return;
 		if(st){
 			rows=this.classTotals(st,null);
 			if(rows.bytes!=null)t.push([_('Total traffic'),'%1024.2mB'.format(rows.bytes)]);
+			// 1501e09 (24.10, 25.12) has no bytes, so CAKE's own totals stand in.
+			else [['ingress',_('Downloaded')],['egress',_('Uploaded')]].forEach(function(d){
+				var g=(self._tins||[]).filter(function(x){return x.dir===d[0]&&x.bytes!=null;});
+				if(g.length)t.push([d[1],'%1024.2mB'.format(g.reduce(function(p,x){return p+x.bytes;},0))]);
+			});
 			if(rows.length)t.push([_('Packets'),Number(rows.pk).toLocaleString()]);
 			c=st.dns_cache;
 			n=c?(c.hits||0)+(c.misses||0):0;
@@ -4990,6 +5011,7 @@ JSEOF
 	margin: 0;
 	padding: var(--qos-pad);
 	border-bottom: 1px solid var(--qos-ln);
+	color: inherit;
 	font-size: .9em;
 }
 
@@ -5117,10 +5139,6 @@ JSEOF
 	padding: var(--qos-pad);
 	border: 1px solid var(--qos-bd);
 	border-radius: var(--qos-r);
-}
-
-#qos-lv .qos-lv-kpi span {
-	display: block;
 }
 
 #qos-lv .qos-lv-kpi b,
@@ -5768,13 +5786,30 @@ JSEOF
 	overflow-wrap: anywhere;
 }
 
-#qos-cn .qt .td,
-#qos-cn .qos-dir .td {
+#qos-cn .qt .td {
 	font-weight: 600;
 }
 
-#qos-cn .qos-dir .td {
-	background: var(--qos-hd);
+/* A long class list scrolls inside its box, with the headings and the total in view. */
+#qos-cn .qos-cn-scroll {
+	max-height: 26em;
+	overflow-y: auto;
+}
+
+#qos-cn .qos-cn-scroll .th,
+#qos-cn .qos-cn-scroll .qt .td {
+	position: sticky;
+	z-index: 1;
+	background: var(--background-color-high, #fff);
+}
+
+#qos-cn .qos-cn-scroll .th {
+	top: 0;
+	opacity: 1;
+}
+
+#qos-cn .qos-cn-scroll .qt .td {
+	bottom: 0;
 }
 
 #qos-cn .qos-frame > div > p {
@@ -5786,31 +5821,28 @@ JSEOF
 	margin: .6em;
 }
 
-/* The measure sits at the right of the Traffic by CAKE Tin title, as a plain
-   select in the body font. */
-#qos-cn-tin-sect > h3 {
+/* The measure and the reset sit at the top right, where Live has its buttons. */
+#qos-cn .qos-cn-top {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	justify-content: space-between;
+	justify-content: flex-end;
 	gap: .5em;
+	margin: 0 0 var(--qos-gap);
 }
 
-#qos-cn-measure {
-	display: flex;
-	align-items: center;
-	gap: .5em;
-	font-size: 14px;
-	font-weight: normal;
+#qos-cn .qos-cn-top > * {
+	margin: 0;
 }
 
-#qos-cn-measure select {
+#qos-cn .qos-cn-top select {
 	width: auto;
+	margin-right: .5em;
 }
 
 /* Footstrap pins a table's titles under its top bar while the page scrolls.
    These tables are short, so theirs stay put. */
-#qos-cn .qos-tbl .th {
+#qos-cn div:not(.qos-cn-scroll) > .qos-tbl .th {
 	position: static;
 }
 
@@ -5860,8 +5892,7 @@ JSEOF
 	background: var(--qos-hd);
 }
 
-/* Four figures above the tables, then the tin and class boxes side by side while
-   they fit. */
+/* The figures above the tables, then the boxes in pairs while they fit. */
 #qos-cn .qos-cn-tiles {
 	display: grid;
 	grid-template-columns: repeat(auto-fit, minmax(10em, 1fr));
@@ -5875,14 +5906,18 @@ JSEOF
 	border-radius: var(--qos-r);
 }
 
-#qos-cn .qos-cn-tile span {
+#qos-cn .qos-cn-tile span,
+#qos-lv .qos-lv-kpi span {
 	display: block;
+	font-size: .9em;
+	opacity: .75;
 }
 
 #qos-cn .qos-cn-tile strong {
 	display: block;
 	font-size: 1.6em;
 	font-weight: 600;
+	line-height: 1.35;
 	font-variant-numeric: tabular-nums;
 }
 
@@ -6034,20 +6069,26 @@ JSEOF
 /* The themes stack or wrap table cells on a narrow screen; the counters are short
    enough to stay a table. */
 @media (max-width: 767px) {
+	#qos-svc-sect .qos-cnt .table,
 	#qos-cn .table {
 		display: table;
+		width: 100%;
 	}
 
+	#qos-svc-sect .qos-cnt .table .tr,
 	#qos-cn .table .tr {
 		display: table-row;
 	}
 
+	#qos-svc-sect .qos-cnt .table .th,
+	#qos-svc-sect .qos-cnt .table .td,
 	#qos-cn .table .th,
 	#qos-cn .table .td {
 		display: table-cell;
 		width: auto;
 	}
 
+	#qos-svc-sect .qos-cnt .table .td::before,
 	#qos-cn .table .td::before {
 		content: none;
 	}

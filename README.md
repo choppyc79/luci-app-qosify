@@ -228,19 +228,22 @@ refresh interval while the tab is open.
 
 ### Counters
 
-Tables only; the graphs are on the Live tab. The figures on top are the traffic and packets
-qosify classified, the DNS cache hit rate and the map entries, each only when qosify reports it.
-**Measure** picks whether shares and order go by bytes or packets.
+Tables only; the graphs are on the Live tab. **Measure** at the top picks whether shares and order
+go by bytes or packets, with **Reset counters** beside it. The figures below are the traffic and
+packets qosify classified, the DNS cache hit rate and the map entries, each only when qosify reports
+it. On 24.10 and 25.12 qosify counts no bytes, so CAKE's own **Downloaded** and **Uploaded** totals
+take that place.
 
-- **Traffic by CAKE Tin** — CAKE's own counters from `qosify-status`: for upload (egress) and
-  download (ingress) the total, then each tin's packets, bytes, share, average delay and drops;
-  hover a row for its ECN marks. Interfaces running the same mode are added together, with the
+- **Download (ingress)** and **Upload (egress)** — CAKE's own counters from `qosify-status`, a box
+  per direction: each tin's packets, bytes, share, average delay and drops, and the total. Hover
+  a row for its ECN marks. Interfaces running the same mode are added together, with the
   longest delay kept. A direction on `cake_mq` is missing: its tin counters are per queue and
   `qosify-status` prints only the total.
 - **Traffic by Class** — what qosify classified, a row per class with traffic, busiest first, with
-  its codepoint and a total. qosify counts a class before flow detection moves some of its flows to
-  `dscp_prio` or `dscp_bulk`, so such a class is counted in full here; Traffic by DSCP shows where
-  those flows leave. qosify's `tcp_default`/`udp_default` count as classes unless the default names
+  its codepoint and a total. Past eight rows the list scrolls in its box, as in Traffic by DSCP.
+  qosify counts a class before flow detection moves some of its flows to `dscp_prio` or
+  `dscp_bulk`, so such a class is counted in full here; Traffic by DSCP shows where those flows
+  leave. qosify's `tcp_default`/`udp_default` count as classes unless the default names
   one, and are shown as CS0: a codepoint there marks nothing. Under it, one `get_stats` line with the
   last reload and DNS cache (snapshots only). On 24.10 and 25.12 qosify reports packets only per
   class, so the shares stay in packets there, with a note when Bytes is picked.
@@ -308,8 +311,8 @@ direction, next to a window of 1, 5 or 10 minutes and **Pause**.
 ## Status → Overview
 
 A **qosify** card joins LuCI's Status → Overview page with three of the Overview tab's boxes side by
-side and an **Open qosify** link: **Service** (status, service state, uptime and autostart), **Rules**
-(how many rules files are loaded and which, how many interfaces are shaping, the init script) and the
+side: **Service** (status, uptime, autostart, the init script), **Rules** (the active rule set, how
+many rules files are loaded, how many interfaces are shaping) and the
 `wan` interface with its state, device, and ingress and egress rate (*unlimited* with no bandwidth
 set, *no* for a direction that is not shaped). Without a `wan` interface every interface and device
 gets a box. Its badges are green, yellow and red as in the app on every theme, and it keeps its row
