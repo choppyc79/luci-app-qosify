@@ -3918,6 +3918,8 @@ return view.extend({
 		await callUciRevert('qosify');
 		uci.unload('qosify');
 		await uci.load('qosify');
+		// The page changed the file itself, so the next config save must not warn about it.
+		await this.reloadEditor('qos-config-ta',UCI_PATH);
 	},
 
 	clearCfg:function(){
