@@ -3631,10 +3631,9 @@ return view.extend({
 		}).then(function(){
 			return self.checkShapingForSave(_('Settings saved'));
 		}).then(function(msg){
-			ui.hideModal();
 			notify(msg.text,msg.kind);
 			self.lintAll().forEach(function(t){notify(t,'warning');});
-			return self.refreshAll();
+			return self.refreshAll().finally(function(){ui.hideModal();});
 		}).catch(function(e){
 			ui.hideModal();
 			if(written){
@@ -3742,10 +3741,9 @@ return view.extend({
 			return self.checkShapingForSave(_('Config saved'));
 		}).then(function(msg){
 			ta.dataset.orig=data;
-			ui.hideModal();
 			notify(msg.text,msg.kind);
 			self.lintAll().forEach(function(t){notify(t,'warning');});
-			return self.refreshAll();
+			return self.refreshAll().finally(function(){ui.hideModal();});
 		}).catch(function(e){
 			ui.hideModal();
 			if(written){
@@ -4034,9 +4032,8 @@ return view.extend({
 		}).then(function(){
 			return self.applyService();
 		}).then(function(){
-			ui.hideModal();
 			notify(_('Reset to defaults, applied.'),'info');
-			return self.refreshAll();
+			return self.refreshAll().finally(function(){ui.hideModal();});
 		}).catch(function(e){
 			ui.hideModal();
 			notify(_('Reset failed: %s').format(e),'danger');
