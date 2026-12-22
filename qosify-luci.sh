@@ -772,6 +772,8 @@ var OVH=['none','manual','conservative','ethernet','docsis','pppoe-ptm','bridged
 var ENCAP=['atm','noatm','ptm'];
 var MODES=['diffserv3','diffserv4','diffserv8','besteffort','precedence'];
 var MAP_ROWS=200;
+// DNS Entries on Counters shows this many rows until Show all is pressed.
+var MAP_TOP=5;
 // Bar length is (row/largest row)^BAR_EXP: the largest row fills the track and a
 // 0.1% row still shows at a tenth of it, so a bulk download does not hide the rest.
 var BAR_EXP=1/3;
@@ -3035,9 +3037,10 @@ return view.extend({
 	// qosify adds and expires address entries for DNS results all the time, and
 	// with the total in it the table was rebuilt on nearly every tick. While it
 	// holds, the traffic and timeout cells and the footer are set in place.
+	mapShown:function(){return this._mapAll?MAP_ROWS:MAP_TOP;},
 	mapSig:function(rows){
-		var out=String(rows.length),i,r;
-		for(i=0;i<rows.length&&i<MAP_ROWS;i++){
+		var out=String(rows.length)+(this._mapAll?'a':'t'),i,r;
+		for(i=0;i<rows.length&&i<this.mapShown();i++){
 			r=rows[i];
 			out+='\n'+[r.addr,r.dscp,r.file,r.user,r.timeout!=null].join(',');
 		}
@@ -3052,7 +3055,7 @@ return view.extend({
 		var cells=this._mapCells=[],wcol=rows.some(function(r){return r.timeout!=null;}),
 			cols=[['dns',30],['dscp',12],[_('file / user'),10],['',15],[_('hits / packets / bytes'),28,1]];
 		if(wcol)cols.push([_('timeout'),12,1]);
-		var trs=rows.slice(0,MAP_ROWS).map(function(r){
+		var self=this,trs=rows.slice(0,this.mapShown()).map(function(r){
 			var src=[],a=String(r.addr!=null?r.addr:'-'),c={f:E('div'),t:E('td',{'class':'td qn'}),w:wcol?E('td',{'class':'td qn'}):null};
 			if(r.file)src.push('file');
 			if(r.user)src.push('user');
@@ -3061,13 +3064,19 @@ return view.extend({
 				E('td',{'class':'td'},[r.dscp||'-']),E('td',{'class':'td'},src.join(', ')||'-'),
 				E('td',{'class':'td'},E('div',{'class':'cbi-progressbar'},c.f)),c.t,c.w||'']);
 		});
-		return E('div',{'class':'qbox'},[colHead(cols,'qos-cn-map-head'),E('div',{'id':'qos-cn-map-box'},colTable(cols,trs))]);
+		return E('div',{'class':'qbox'+(this._mapAll?' qos-map-all':'')},[colHead(cols,'qos-cn-map-head'),E('div',{'id':'qos-cn-map-box'},colTable(cols,trs)),
+			E('div',{'class':'qos-cn-foot'},[E('span',{'id':'qos-cn-map-cnt'}),
+				rows.length>MAP_TOP?E('button',{'class':'cbi-button','id':'qos-cn-map-more','click':function(){
+					self._mapAll=!self._mapAll;
+					self._mapSig=null;
+					self.fillMap(self._mapDump,self._cnStats&&self._cnStats.dns);
+				}},self._mapAll?_('Show top %d').format(MAP_TOP):_('Show all')):''])]);
 	},
 
 	// Bars are linear against the busiest row shown, a non-zero row kept at 1%.
 	mapValues:function(rows,dns){
 		var lg=$('qos-cn-map-sect-title'),t,max=0;
-		rows.slice(0,MAP_ROWS).forEach(function(r){if(r.n>max)max=r.n;});
+		rows.slice(0,this.mapShown()).forEach(function(r){if(r.n>max)max=r.n;});
 		(this._mapCells||[]).forEach(function(c,i){
 			var r=rows[i],e=(dns&&dns[r.addr])||{},t,w;
 			t=!dns?'-':[Number(e.hits||0).toLocaleString(),Number(e.packets||0).toLocaleString(),'%1024.2mB'.format(e.bytes||0)].join(' / ');
@@ -3079,6 +3088,11 @@ return view.extend({
 		});
 		t=rows.length>MAP_ROWS?_('DNS Entries (%d of %d)').format(MAP_ROWS,rows.length):_('DNS Entries (%d)').format(rows.length);
 		if(lg&&lg.textContent!==t)lg.textContent=t;
+		var cnt=$('qos-cn-map-cnt'),
+			ct=rows.length<=MAP_TOP?_('%d entries').format(rows.length):
+				!this._mapAll?_('Top %d of %d').format(MAP_TOP,rows.length):
+				rows.length>MAP_ROWS?_('First %d of %d, scroll for more').format(MAP_ROWS,rows.length):_('%d entries, scroll for more').format(rows.length);
+		if(cnt&&cnt.textContent!==ct)cnt.textContent=ct;
 		var mb=$('qos-cn-map-box'),mh=$('qos-cn-map-head');
 		if(mb&&mh)mh.style.paddingRight=Math.max(0,mb.offsetWidth-mb.clientWidth)+'px';
 	},
@@ -5759,7 +5773,6 @@ JSEOF
 	font-size: 90%;
 }
 
-#qos-cn-map-box,
 #qos-dyn-box {
 	height: 24rem;
 	min-height: 6rem;
@@ -5770,6 +5783,27 @@ JSEOF
 /* Room for the Remove button at any width; the other columns share the rest. */
 #qos-dyn .qbox col:last-child {
 	width: 8.5em !important;
+}
+
+/* DNS Entries shows its top rows at their own height; Show all keeps the box at
+   one height and scrolls inside it, so the page does not grow with the list. */
+#qos-cn-map-box {
+	overflow: hidden;
+}
+
+#qos-cn .qos-map-all #qos-cn-map-box {
+	height: 24rem;
+	overflow-y: scroll;
+}
+
+#qos-cn .qos-cn-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--qos-gap);
+	padding: .4em var(--qos-pad);
+	border-top: 1px solid var(--qos-ln);
+	background: var(--qos-hd);
 }
 
 /* A handful of dynamic entries is usual, so the box fits its rows up to the same height. */
