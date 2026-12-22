@@ -1086,10 +1086,11 @@ function fillRuleCounts(index){
 }
 
 // qosify.init splits `list defaults` on whitespace before it expands globs, so a
-// name with a space is written with ? in its place and still matches that one file.
+// name with a space is written with [[:space:]] in its place, so that it still matches
+// that one file only.
 function rulePattern(name){
 	if(!/^[A-Za-z0-9._+ -]+\.conf$/.test(name)||name.charAt(0)==='.')return null;
-	return RULES_DIR+name.replace(/ /g,'?');
+	return RULES_DIR+name.replace(/ /g,'[[:space:]]');
 }
 // Points every config defaults section at the one pattern, or adds a section when
 // there is none. qosify.init reads `defaults` from each section with config_get, so
