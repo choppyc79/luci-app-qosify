@@ -1080,6 +1080,23 @@ function statusCount(st){
 	return n;
 }
 
+// qosify clears a device when one of two entries on it stops and keeps the other marked
+// active, so a reload that drops one leaves the device unshaped until a restart. True
+// when the config just loaded no longer has an active entry that shares its device.
+function dropsShared(st){
+	var n={},gone={};
+	['interface','device'].forEach(function(type){
+		var t=(st||{})[type+'s'],on={},k,d;
+		uci.sections('qosify',type,function(s){if(!uciBool(s.disabled,false))on[s.name]=true;});
+		for(k in t)if(t[k]&&t[k].active&&(d=t[k].ifname)){
+			n[d]=(n[d]||0)+1;
+			if(!on[k])gone[d]=true;
+		}
+	});
+	for(var x in gone)if(n[x]>1)return true;
+	return false;
+}
+
 function countRules(text){
 	var n=0,lines=(text||'').split('\n');
 	for(var i=0;i<lines.length;i++){
@@ -1759,7 +1776,7 @@ return view.extend({
 	// qosify.init does: the direction's bandwidth, else bandwidth, else unlimited.
 	// Without the config section the rate is not known, so only yes is shown.
 	ifaceBoxes:function(ctx){
-		var out=[];
+		var out=[],seen={};
 		['interfaces','devices'].forEach(function(g){
 			var t=ctx.status&&ctx.status[g],k,e;
 			function sect(name){
@@ -1777,7 +1794,9 @@ return view.extend({
 						kvRow(_('Device'),E('code',{},[e.ifname||'-'])),
 						kvRow(_('Ingress'),dir(e.ingress,s,'down')),
 						kvRow(_('Egress'),dir(e.egress,s,'up'))
-					],null,'qos-svc-tbl')]));
+					],null,'qos-svc-tbl'),
+					e.active&&e.ifname&&seen[e.ifname]?desc(_('Same device as %s: when either one goes down or is removed, qosify stops shaping %s until a restart.').format(seen[e.ifname],e.ifname)):'']));
+				if(e.active&&e.ifname)seen[e.ifname]=k;
 			}
 		});
 		return out;
@@ -1963,8 +1982,11 @@ return view.extend({
 	applyService:function(){
 		var self=this;
 		return callServiceList('qosify').then(isRunning,function(){return null;}).then(function(run){
-			if(run==null)return callRcInit('qosify','restart').then(function(){return self.pushConfig();});
-			if(run)return callRcInit('qosify','reload');
+			function restart(){return callRcInit('qosify','restart').then(function(){return self.pushConfig();});}
+			if(run==null)return restart();
+			if(run)return callQosifyStatus().then(dropsShared,function(){return false;}).then(function(shared){
+				return shared?restart():callRcInit('qosify','reload');
+			});
 			return callRcInit('qosify','start').then(function(){
 				return self.waitForRunning(4000);
 			}).then(function(up){
