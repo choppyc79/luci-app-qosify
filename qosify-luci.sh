@@ -426,6 +426,8 @@ import { cursor } from 'uci';
 const rulesDir = '/etc/qosify';
 const configDir = '/etc/config';
 const defaultRules = '00-defaults.conf';
+// rpcd exits when a reply passes the 1 MB ubus message limit, and base64 adds a third.
+const maxRead = 768000;
 
 function safeDirectory(path) {
 	const s = lstat(path);
@@ -545,6 +547,8 @@ function listFiles() {
 function readConfig(request) {
 	const path = target(request, false)[1];
 	const s = lstat(path);
+	if (s?.size > maxRead)
+		exit(UBUS_STATUS_NOT_SUPPORTED);
 	const data = readFile(path, s);
 	if (data == null)
 		exit(UBUS_STATUS_NOT_FOUND);
