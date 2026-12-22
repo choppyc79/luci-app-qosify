@@ -275,15 +275,15 @@ direction, next to a window of 1, 5 or 10 minutes and **Pause**.
 - **Throughput by tin** — each CAKE tin's rate over time, with a readout under the pointer and the
   current rate beside its name.
 - **Traffic by tin** — each tin's part of the traffic in the window.
-- **Queue delay** and **Drops** — CAKE's average delay per tin now, and the drops in the window.
-- **DNS cache** — the hit rate since the counters began and its course over the window (snapshots
-  only).
-- **Share by tin and class** — a block per tin with its part of the packets in the window, and the
-  three busiest classes in it. **+N more** opens the rest. qosify counts both directions together
-  here. A class appears with its first packet and stays while the tab is open. With no single CAKE
-  mode, or in a read-only session, the classes are listed without tins.
+- **Queue delay and drops** — CAKE's average delay per tin now, and the drops in the window.
 - **Packets per class** — the six busiest classes. Classes in one tin share its colour, so the
   second is dashed.
+- **DNS cache** — the hit rate since the counters began and its course over the window (snapshots
+  only).
+- **Share by tin and class** — each class's packets in the window and its part of the total, under
+  its tin. qosify counts both directions together here. A class appears with its first packet and
+  stays while the tab is open, and a tin without one is left out. A long list scrolls in its box.
+  With no single CAKE mode, or in a read-only session, the classes are listed without tins.
 
 ### Advanced
 

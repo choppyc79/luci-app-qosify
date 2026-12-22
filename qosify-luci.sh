@@ -1656,15 +1656,13 @@ function svgE(tag,attr){
 }
 // Classes in one tin share its colour, so from the second on their lines are dashed.
 var LV_DASH=['7 4','2 3'];
-// Share by tin and class on Live lists this many classes under a tin until it is opened.
-var LV_TOP=3;
 function liveSw(s){
 	return s.dash==null?E('span',{'class':'qos-sw','style':'background:'+s.color}):
 		E('span',{'class':'qos-sw qos-sw-ln','style':'border-color:'+s.color+';border-top-style:'+(!s.dash?'solid':s.dash%2?'dashed':'dotted')});
 }
-function liveBar(lbl,w,color,val,cls){
-	return E('div',{'class':'qos-lv-bar'+(cls?' '+cls:'')},[E('span',{},lbl),
-		E('div',{},E('i',{'style':'width:'+w+'%;background:'+color})),E('b',{},[val])]);
+// w is a percentage; a figure above zero keeps a visible stub.
+function liveBar(w,color){
+	return E('div',{'class':'qos-lv-bar'},E('i',{'style':'width:'+(w>0?Math.max(w,1):0)+'%;background:'+color}));
 }
 function valRow(lbl,el){
 	var n=Array.isArray(el)?el[0]:el;
@@ -3154,7 +3152,7 @@ return view.extend({
 	// reads, so the first one only sets the baseline. Without write access there is
 	// no qosify-status, so only the class graph and the DNS cache are drawn.
 	tabLive:function(){
-		var self=this,lv=this._lv={samples:[],prev:null,win:60,dir:null,hov:null,paused:false,busy:false,running:null,stats:null,open:{}};
+		var self=this,lv=this._lv={samples:[],prev:null,win:60,dir:null,hov:null,paused:false,busy:false,running:null,stats:null};
 		function seg(id,opts,pick){
 			return E('span',{'class':'qos-lv-seg','id':id},opts.map(function(o){
 				return E('button',{'class':'cbi-button','type':'button','data-ro-ok':'1','data-v':o[0],'click':function(){pick(o[0]);self.liveDraw();}},o[1]);
@@ -3183,10 +3181,9 @@ return view.extend({
 			E('div',{'class':'qos-lv-kpi','id':'qos-lv-kpi'}),
 			card('tp',_('Throughput by tin'),'',true),
 			E('div',{'class':'qos-lv-row','id':'qos-lv-row'},[
-				card('tr',_('Traffic by tin')),card('dl',_('Queue delay')),card('dr',_('Drops')),card('ca',_('DNS cache'))
+				card('tr',_('Traffic by tin')),card('dl',_('Queue delay and drops')),card('pk',_('Packets per class'),'',true),card('ca',_('DNS cache'))
 			]),
 			card('sh',this.readonly?_('Share by class'):_('Share by tin and class')),
-			card('pk',_('Packets per class'),'',true),
 			E('p',{'class':'qos-lv-note'},_('The graphs fill in while this tab is open. Nothing is stored on the router.'))
 		]);
 	},
@@ -3235,7 +3232,7 @@ return view.extend({
 			cur.dir[g.dir]=(cur.dir[g.dir]||[]).concat(g.map(function(r){
 				return {name:two?g.mode+' '+r.name:r.name,color:r.color,bytes:r.bytes||0,drops:r.drops||0,delay:r.delay};}));
 		});
-		if(stats)this.classTotals(stats,mode).forEach(function(r){cur.pk[r.name]={pk:r.pk,color:r.color,tin:r.tin};});
+		if(stats)this.classTotals(stats,mode).forEach(function(r){cur.pk[r.name]={pk:r.pk,color:r.color,tin:r.tin,mark:r.mark};});
 		c=stats&&stats.dns_cache;
 		if(c)cur.dns={hits:c.hits||0,all:(c.hits||0)+(c.misses||0)};
 		// Two reads close together would turn a few packets into a spike.
@@ -3253,7 +3250,7 @@ return view.extend({
 				var n;
 				if(!prev.pk[k])return;
 				n=Math.max(0,cur.pk[k].pk-prev.pk[k].pk);
-				s.pk[k]={color:cur.pk[k].color,tin:cur.pk[k].tin,n:n,pps:n/dt};
+				s.pk[k]={color:cur.pk[k].color,tin:cur.pk[k].tin,mark:cur.pk[k].mark,n:n,pps:n/dt};
 			});
 			if(cur.dns&&prev.dns&&cur.dns.all>=prev.dns.all)s.dns={hits:Math.max(0,cur.dns.hits-prev.dns.hits),all:cur.dns.all-prev.dns.all};
 			lv.samples.push(s);
@@ -3293,21 +3290,22 @@ return view.extend({
 		show('qos-lv-tp',!self.readonly&&run!==false);
 		show('qos-lv-tr',!self.readonly);
 		show('qos-lv-dl',!self.readonly);
-		show('qos-lv-dr',!self.readonly);
 		show('qos-lv-row',run!==false);
 		show('qos-lv-ca',ok&&lv.stats&&lv.stats.dns_cache);
 		show('qos-lv-sh',run!==false);
-		show('qos-lv-pk',run!==false);
+		// The boxes shown share the row, and on a narrower page the graph has its own.
+		$('qos-lv-row').className='qos-lv-row qos-lv-row'+((self.readonly?1:3)+($('qos-lv-ca').style.display?0:1));
 		function none(id,t){
 			var b=$('qos-lv-'+id+'-b');
 			b.qosMap=null;
+			b.classList.remove('qos-lv-list');
 			dom.content(b,emP(t));
 			dom.content($('qos-lv-'+id+'-l'),'');
 			$('qos-lv-'+id+'-u').textContent='';
 		}
-		if(!ok){['tp','tr','dl','dr','sh','pk'].forEach(function(i){none(i,_('Collecting data...'));});return;}
+		if(!ok){['tp','tr','dl','sh','pk'].forEach(function(i){none(i,_('Collecting data...'));});return;}
 
-		if(!rows.length)['tp','tr','dl','dr'].forEach(function(i){none(i,_('No CAKE tin statistics.'));});
+		if(!rows.length)['tp','tr','dl'].forEach(function(i){none(i,_('No CAKE tin statistics.'));});
 		else{
 			sums=rows.map(function(r,i){
 				return vis.reduce(function(p,x){var a=at(x);if(a){p.bytes+=a[i].bytes;p.drops+=a[i].drop;}return p;},
@@ -3319,13 +3317,10 @@ return view.extend({
 			}),vis,t1,fmtRate,rateUnit);
 			this.liveDonut(sums,total(last,dir));
 			$('qos-lv-tr-u').textContent=span;
-			this.liveBars('dl',sums,function(r){return r.delay;},fmtDelay);
-			$('qos-lv-dl-u').textContent=_('average, now');
-			this.liveBars('dr',sums,function(r){return r.drops;},function(n){return Number(n).toLocaleString();});
-			$('qos-lv-dr-u').textContent=span;
+			this.liveTins(sums,span);
 		}
 		this.liveCache(vis,t1,span);
-		if(this.liveShare(vis,rows))$('qos-lv-sh-u').textContent=_('of packets, %s').format(span);
+		if(this.liveShare(vis,rows))$('qos-lv-sh-u').textContent=span;
 		else none('sh',_('No class traffic yet.'));
 
 		vis.forEach(function(x){Object.keys(x.pk).forEach(function(k){
@@ -3470,46 +3465,50 @@ return view.extend({
 		]));
 	},
 
-	liveBars:function(id,rows,get,fmt){
-		var mx=Math.max.apply(null,rows.map(function(r){return get(r)||0;}));
-		dom.content($('qos-lv-'+id+'-b'),rows.map(function(r){
-			var v=get(r);
-			return liveBar([liveSw(r),r.name],mx&&v?Math.max(v/mx*100,2):0,r.color,v==null?'-':fmt(v));
-		}));
+	// CAKE's average delay now and the drops in the window, each against its longest.
+	liveTins:function(rows,span){
+		function most(k){return Math.max.apply(null,rows.map(function(r){return r[k]||0;}));}
+		var d=most('delay'),n=most('drops');
+		dom.content($('qos-lv-dl-b'),E('div',{'class':'qos-lv-tins'},[
+			E('div',{'class':'qos-lv-th'},[E('span',{},_('Tin')),E('span',{},_('Delay now')),E('span',{},_('Drops, %s').format(span))])
+		].concat(rows.map(function(r){
+			return E('div',{},[E('span',{},[liveSw(r),r.name]),liveBar(d?r.delay/d*100:0,r.color),E('b',{},fmtDelay(r.delay)),
+				liveBar(n?r.drops/n*100:0,r.color),E('b',{},Number(r.drops).toLocaleString())]);
+		}))));
 	},
 
 	// Each class's part of the packets in the window, under the tin its egress
 	// codepoint lands in. get_stats counts both directions together, so the switch
-	// does not change it. Every tin has its own block, with its busiest classes; the
-	// rest open with the button under them. A class joins with its first packet and
-	// stays. Without a single CAKE mode, or without the tins (read-only), the classes
-	// are listed on their own.
+	// does not change it. A class joins the list with its first packet and stays, and
+	// a tin without one is left out. Without a single CAKE mode, or without the tins
+	// (read-only), the classes are listed on their own.
 	liveShare:function(vis,rows){
-		var m=this.cakeModes(),c=m.length===1&&TIN_COLORS[m[0]],fold=c&&c.length===rows.length,cl={},all=0,grp=[],rest=[],
-			self=this,lv=this._lv,b=$('qos-lv-sh-b'),top=b.scrollTop,foc=b.contains(document.activeElement)&&document.activeElement.getAttribute('data-tin');
-		lv.samples.forEach(function(x){Object.keys(x.pk).forEach(function(k){
+		var m=this.cakeModes(),c=m.length===1&&TIN_COLORS[m[0]],fold=c&&c.length===rows.length,cl={},all=0,out=[],b=$('qos-lv-sh-b'),top=b.scrollTop,cs;
+		this._lv.samples.forEach(function(x){Object.keys(x.pk).forEach(function(k){
 			var p=x.pk[k];
 			if(!cl[k]&&p.n)cl[k]={name:k,n:0};
-			if(cl[k]){cl[k].color=p.color;cl[k].tin=p.tin;}
+			if(cl[k]){cl[k].color=p.color;cl[k].tin=p.tin;cl[k].mark=p.mark;}
 		});});
-		vis.forEach(function(x){Object.keys(x.pk).forEach(function(k){if(cl[k]){cl[k].n+=x.pk[k].n;all+=x.pk[k].n;}});});
-		function bar(l,n,color,cls){return liveBar(l,n?Math.max(n/all*100,.5):0,color,fmtShare(all?n/all*100:0),cls);}
-		function list(a){return a.sort(function(x,y){return y.n-x.n||(x.name<y.name?-1:1);});}
+		cs=Object.keys(cl).map(function(k){return cl[k];});
+		if(!cs.length)return false;
+		vis.forEach(function(x){cs.forEach(function(r){if(x.pk[r.name]){r.n+=x.pk[r.name].n;all+=x.pk[r.name].n;}});});
+		cs.sort(function(x,y){return y.n-x.n||(x.name<y.name?-1:1);});
+		function line(cls,r,name,mid){
+			var p=all?r.n/all*100:0;
+			out.push(E('div',{'class':cls,'style':'--qos-tin:'+r.color},[E('span',{},name),mid?liveBar(p,r.color):E('span'),
+				E('span',{},Math.round(r.n).toLocaleString()),E('span',{},fmtShare(p))]));
+		}
+		function mark(r){return r.mark?[' ',E('small',{},[r.mark])]:[];}
 		if(fold)rows.forEach(function(r,i){
-			var a=Object.keys(cl).map(function(k){return cl[k];}).filter(function(x){return x.tin===rows.length-1-i;});
-			// One class over the limit is shown, as the button would take its line.
-			var more=a.length>LV_TOP+1,open=lv.open[r.name];
-			grp.push(E('div',{},[bar([liveSw(r),r.name],a.reduce(function(p,x){return p+x.n;},0),r.color,'qos-lv-tin')].concat(
-				list(a).slice(0,more&&!open?LV_TOP:a.length).map(function(x){return bar([x.name],x.n,r.color,'qos-lv-cls');}),
-				more?[E('button',{'class':'qos-lv-more','type':'button','data-tin':r.name,'aria-expanded':String(!!open),
-					'click':function(){lv.open[r.name]=!open;self.liveDraw();}},open?_('Show top %d').format(LV_TOP):_('+%d more').format(a.length-LV_TOP))]:[])));
+			var a=cs.filter(function(x){return x.tin===rows.length-1-i;});
+			if(!a.length)return;
+			line('qos-lv-tin',{n:a.reduce(function(p,x){return p+x.n;},0),color:r.color},[liveSw(r),r.name]);
+			a.forEach(function(x){line('qos-lv-cls',{n:x.n,color:r.color},[x.name].concat(mark(x)),true);});
 		});
-		Object.keys(cl).forEach(function(k){if(!fold||cl[k].tin<0)rest.push(cl[k]);});
-		list(rest).forEach(function(x){grp.push(bar([liveSw(x),x.name],x.n,x.color));});
-		if(!Object.keys(cl).length)return false;
-		dom.content(b,E('div',{'class':'qos-lv-share','style':'--qos-n:'+Math.min(4,grp.length)},grp));
+		cs.forEach(function(x){if(!fold||x.tin<0)line('',x,[liveSw(x),x.name].concat(mark(x)),true);});
+		b.classList.add('qos-lv-list');
+		dom.content(b,[E('div',{'class':'qos-lv-th'},[E('span',{},fold?_('Tin / class'):_('Class')),E('span'),E('span',{},_('Packets')),E('span',{},_('Share'))])].concat(out));
 		b.scrollTop=top;
-		if(foc)b.querySelectorAll('.qos-lv-more').forEach(function(x){if(x.getAttribute('data-tin')===foc)x.focus({preventScroll:true});});
 		return true;
 	},
 
@@ -5158,7 +5157,30 @@ JSEOF
 #qos-lv .qos-lv-row {
 	display: grid;
 	gap: 0 var(--qos-gap);
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 17em), 1fr));
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#qos-lv .qos-lv-row1 {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+#qos-lv .qos-lv-row2 {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+#qos-lv .qos-lv-row4 {
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* The graph is as tall as the boxes beside it. */
+#qos-lv-pk,
+#qos-lv-pk-b {
+	display: flex;
+	flex-direction: column;
+}
+
+#qos-lv-pk-b {
+	flex: 1;
 }
 
 #qos-lv .qos-frame > h3 {
@@ -5217,10 +5239,15 @@ JSEOF
 	margin: .5em 1em 0 3em;
 }
 
-#qos-lv-pk .qos-lv-plot {
-	height: 11em;
+#qos-lv #qos-lv-pk .qos-lv-plot {
+	flex: 1 0 9em;
+	height: auto;
 }
 
+#qos-lv #qos-lv-pk .qos-lv-svg {
+	position: absolute;
+	inset: 0;
+}
 
 #qos-lv .qos-lv-svg {
 	display: block;
@@ -5381,21 +5408,7 @@ JSEOF
 }
 
 #qos-lv .qos-lv-bar {
-	display: grid;
-	grid-template-columns: 7em minmax(0, 1fr) 4.5em;
-	align-items: center;
-	gap: .6em;
-	margin: .4em 0;
-}
-
-#qos-lv .qos-lv-bar > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-#qos-lv .qos-lv-bar > div {
-	height: .5em;
+	height: .45em;
 	border-radius: .25em;
 	background: var(--qos-ln);
 	overflow: hidden;
@@ -5407,77 +5420,93 @@ JSEOF
 	border-radius: .25em;
 }
 
-#qos-lv .qos-lv-bar b {
-	text-align: right;
-	font-weight: 600;
+#qos-lv .qos-lv-tins > div,
+#qos-lv .qos-lv-list > div {
+	display: grid;
+	align-items: center;
 	font-variant-numeric: tabular-nums;
 }
 
-/* Share by tin and class: a block per tin, its bars under the names. Opening several
-   tins scrolls inside the box. */
-#qos-lv-sh-b {
-	max-height: 31em;
-	overflow-y: auto;
+#qos-lv .qos-lv-tins > div {
+	grid-template-columns: minmax(0, 6.6em) minmax(0, 1fr) 4em minmax(0, 1fr) 3em;
+	gap: .7em;
+	line-height: 1.9;
 }
 
-#qos-lv .qos-lv-share {
-	display: grid;
-	grid-template-columns: repeat(var(--qos-n, 4), minmax(0, 1fr));
-	gap: .6em 2.2em;
+#qos-lv .qos-lv-tins > div > span,
+#qos-lv .qos-lv-list > div > span:first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
-#qos-lv .qos-lv-share .qos-lv-bar {
-	grid-template-columns: minmax(0, 1fr) auto;
-	align-content: start;
-	gap: .15em .6em;
-	margin: .35em 0;
-	line-height: 1.35;
-}
-
-#qos-lv .qos-lv-share .qos-lv-bar > div {
-	grid-row: 2;
-	grid-column: 1 / -1;
-}
-
-#qos-lv .qos-lv-tin > span {
+#qos-lv .qos-lv-tins b {
+	text-align: right;
 	font-weight: 600;
 }
 
-#qos-lv .qos-lv-share .qos-lv-cls {
-	padding-left: 1.2em;
+#qos-lv .qos-lv-th,
+#qos-lv .qos-lv-tin {
+	font-weight: 600;
 }
 
-#qos-lv .qos-lv-share .qos-lv-cls > div {
-	height: .2em;
+#qos-lv .qos-lv-tins .qos-lv-th > :nth-child(2) {
+	grid-column: 2 / 4;
 }
 
-#qos-lv .qos-lv-cls > div i {
-	opacity: .75;
+#qos-lv .qos-lv-tins .qos-lv-th > :nth-child(3) {
+	grid-column: 4 / 6;
 }
 
-#qos-lv .qos-lv-cls b {
-	font-weight: normal;
+/* Share by tin and class: a shaded row per tin with its classes under it. A long list
+   scrolls in its box, under the headings. */
+#qos-lv .qos-lv-list {
+	max-height: 37em;
+	padding: 0;
+	overflow-y: auto;
 }
 
-#qos-lv .qos-lv-more {
-	width: auto;
-	height: auto;
-	min-height: 0;
-	margin: 0;
-	padding: .1em 1.35em;
-	font: inherit;
-	font-size: .9em;
-	line-height: 1.5;
-	text-transform: none;
-	color: var(--primary-color-high, inherit);
-	background: none;
-	border: 0;
-	box-shadow: none;
-	cursor: pointer;
+#qos-lv .qos-lv-list > div {
+	position: relative;
+	grid-template-columns: minmax(0, 17em) minmax(0, 1fr) 6em 4em;
+	gap: .8em;
+	padding: .28em .75em;
+	border-top: 1px solid var(--qos-ln);
 }
 
-#qos-lv .qos-lv-more:hover {
-	text-decoration: underline;
+#qos-lv .qos-lv-list > div > :nth-child(n+3) {
+	text-align: right;
+}
+
+#qos-lv .qos-lv-list > .qos-lv-th {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	border-top: 0;
+	background: var(--background-color-high, #fff);
+}
+
+#qos-lv .qos-lv-list > .qos-lv-tin {
+	background: var(--qos-hd);
+}
+
+#qos-lv .qos-lv-list > .qos-lv-cls {
+	padding-left: 1.95em;
+}
+
+#qos-lv .qos-lv-tin::before,
+#qos-lv .qos-lv-cls::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: 3px;
+	background: var(--qos-tin);
+}
+
+#qos-lv .qos-lv-cls::before {
+	opacity: .4;
 }
 
 #qos-lv .qos-lv-spark {
@@ -5494,21 +5523,43 @@ JSEOF
 }
 
 @media (max-width: 900px) {
-	#qos-lv-sh-b {
-		max-height: none;
-	}
-
-	#qos-lv .qos-lv-share {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		column-gap: 1.2em;
-	}
-
-	#qos-lv .qos-lv-share > :only-child {
-		grid-column: 1 / -1;
+	#qos-lv .qos-lv-list > div {
+		grid-template-columns: minmax(0, 16em) minmax(0, 1fr) 4.8em 3.4em;
+		gap: .5em;
 	}
 
 	#qos-lv .qos-lv-kpi {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@media (max-width: 1500px) {
+	#qos-lv .qos-lv-row4 {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@media (max-width: 1000px) {
+	#qos-lv .qos-lv-row3 {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	#qos-lv .qos-lv-row3 > #qos-lv-pk {
+		grid-column: 1 / -1;
+	}
+}
+
+@media (max-width: 600px) {
+	#qos-lv .qos-lv-row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	#qos-lv .qos-lv-list > div {
+		grid-template-columns: minmax(0, 12em) minmax(0, 1fr) 4.8em 3.4em;
+	}
+
+	#qos-lv .qos-lv-list small {
+		display: none;
 	}
 }
 
