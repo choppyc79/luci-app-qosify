@@ -1843,7 +1843,7 @@ return view.extend({
 					_('device: %s, ingress: %s, egress: %s').format(e.ifname||'-',e.ingress?_('yes'):_('no'),e.egress?_('yes'):_('no'))]));
 			}
 		});
-		rows.push(kvRow(E('code',{},'/etc/init.d/qosify'),n.init));
+		rows.push(kvRow(_('Init script'),n.init));
 		return kvTable(rows,'qos-svc-tbl');
 	},
 
@@ -4289,7 +4289,7 @@ JSEOF
 
 /* The label column is narrower than the markup's 33%, so a value sits by its label. */
 #qos-svc-tbl .td:first-child {
-	width: 22%;
+	width: 12em;
 }
 
 #qos-cfg-sect .table,
