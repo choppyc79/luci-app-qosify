@@ -3,6 +3,12 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.53 — 2026-12-22
+
+- **Live**: Share by tin and class is one list, with a shaded row per tin and bars for its classes, like the old
+  Counters graph. Tins without class traffic are left out, and a long list scrolls in its box.
+- **Live**: Queue delay and drops are in one box, with a smaller Packets per class graph beside it.
+
 ## v3.2.52 — 2026-12-22
 
 - **Rules**: The rules file select and the tick box are in the Rules editor title bar. The tick box now reads Make
