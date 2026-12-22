@@ -5434,14 +5434,17 @@ var callFilesList=rpc.declare({object:'qosify.files',method:'list',expect:{'':{}
 // Bootstrap and OpenWrt 2020 have no .label.danger; the app's own rule from
 // qosify.css. Footstrap drops the row lines of a two-cell table on this page:
 // a rule outside its layers draws them, and :where() keeps it under any theme's
-// .table .td, so bootstrap and its phone layout keep their own lines.
+// .table .td, so bootstrap and its phone layout keep their own lines. It starts at
+// .qos-ov, or footstrap takes it for a theme rule and layers it. Its phone layout
+// (container fs-content) stacks the two cells, so the value takes no line there.
 var STYLE='.qos-ov .label.danger{background-color:var(--error-color-high,#e8210d);color:var(--on-error-color,#fff)}'+
-	':where(.qos-ov .tr+.tr)>.td{border-top:1px solid var(--border-color-medium,rgba(128,128,128,.35))}'+
+	'.qos-ov :where(.tr+.tr>.td){border-top:1px solid var(--border-color-medium,rgba(128,128,128,.35))}'+
 	'.qos-ov .qos-bar{display:flex;justify-content:flex-end;margin-bottom:.5em}'+
 	'.qos-ov .qos-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:.75em}'+
 	'.qos-ov .qos-cap{font-weight:bold;margin:0 0 .35em}'+
 	'.qos-ov .qos-box{border:1px solid var(--border-color-medium,rgba(128,128,128,.35));border-radius:4px}'+
-	'.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td:first-child{width:9em}';
+	'.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td:first-child{width:9em}'+
+	'@container fs-content (max-width:35rem){.qos-ov :where(.tr+.tr)>.td+.td{border-top:0}}';
 
 function nul(){return null;}
 function tx(v){return typeof v==='string'?[v]:v;}
