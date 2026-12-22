@@ -3177,11 +3177,9 @@ return view.extend({
 			]),
 			E('div',{'id':'qos-lv-msg'}),
 			E('div',{'class':'qos-lv-kpi','id':'qos-lv-kpi'}),
-			E('div',{'class':'qos-lv-main','id':'qos-lv-main'},[
-				card('tp',_('Throughput by tin'),'',true),card('tr',_('Traffic by tin'))
-			]),
+			card('tp',_('Throughput by tin'),'',true),
 			E('div',{'class':'qos-lv-row','id':'qos-lv-row'},[
-				card('dl',_('Queue delay')),card('dr',_('Drops')),card('ca',_('DNS cache'))
+				card('tr',_('Traffic by tin')),card('dl',_('Queue delay')),card('dr',_('Drops')),card('ca',_('DNS cache'))
 			]),
 			card('pk',_('Packets per class'),'',true),
 			E('p',{'class':'qos-lv-note'},_('The graphs fill in while this tab is open. Nothing is stored on the router.'))
@@ -3284,7 +3282,8 @@ return view.extend({
 			self.readonly?emP(_('The tin graphs need write access to read the CAKE counters.')):'');
 		show('qos-lv-dir',!self.readonly);
 		show('qos-lv-kpi',ok&&rows.length);
-		show('qos-lv-main',!self.readonly&&run!==false);
+		show('qos-lv-tp',!self.readonly&&run!==false);
+		show('qos-lv-tr',!self.readonly);
 		show('qos-lv-dl',!self.readonly);
 		show('qos-lv-dr',!self.readonly);
 		show('qos-lv-row',run!==false);
@@ -5129,14 +5128,9 @@ JSEOF
 	opacity: .7;
 }
 
-#qos-lv .qos-lv-main,
 #qos-lv .qos-lv-row {
 	display: grid;
-	grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
 	gap: 0 var(--qos-gap);
-}
-
-#qos-lv .qos-lv-row {
 	grid-template-columns: repeat(auto-fit, minmax(min(100%, 17em), 1fr));
 }
 
@@ -5406,10 +5400,6 @@ JSEOF
 }
 
 @media (max-width: 900px) {
-	#qos-lv .qos-lv-main {
-		grid-template-columns: minmax(0, 1fr);
-	}
-
 	#qos-lv .qos-lv-kpi {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
