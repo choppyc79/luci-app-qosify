@@ -268,8 +268,10 @@ qosify is stopped the tab is cleared rather than showing stale numbers.
 
 ### Live
 
-Graphs that fill in while the tab is open. Nothing is stored on the router, they start empty each
-time, and nothing is read while the page is in the background. **Download** and **Upload** pick the
+Graphs that fill in while the tab is open. Queue delay and the class shares show at once, and the
+rates after about two seconds, as they need two readings. The readings stay in the browser until the
+page is reloaded, so the graphs are still there when you come back from another tab. Nothing is
+stored on the router, and nothing is read while the page is in the background. **Download** and **Upload** pick the
 direction, next to a window of 1, 5 or 10 minutes and **Pause**.
 
 - **Throughput by tin** — each CAKE tin's rate over time, with a readout under the pointer and the
@@ -281,8 +283,9 @@ direction, next to a window of 1, 5 or 10 minutes and **Pause**.
 - **DNS cache** — the hit rate since the counters began and its course over the window (snapshots
   only).
 - **Share by tin and class** — each class's packets in the window and its part of the total, under
-  its tin. qosify counts both directions together here. A class appears with its first packet and
-  stays while the tab is open, and a tin without one is left out. A long list scrolls in its box.
+  its tin. qosify counts both directions together here. Every class counted so far is listed, and a
+  tin without one is left out. The first reading shows the share since the counters began. A long
+  list scrolls in its box.
   With no single CAKE mode, or in a read-only session, the classes are listed without tins.
 
 ### Advanced

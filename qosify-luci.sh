@@ -3193,11 +3193,11 @@ return view.extend({
 		]);
 	},
 
-	// Opening the tab starts a new history: the page was not reading while it was shut.
+	// The readings are kept while the page is open, so the graphs are there at once
+	// when the tab is opened again. The first read is followed by a quick second one,
+	// as a rate needs two.
 	startLive:function(){
 		var self=this,lv=this._lv;
-		lv.samples=[];
-		lv.prev=null;
 		lv.hov=null;
 		lv.paused=false;
 		this.liveDraw();
@@ -3266,16 +3266,20 @@ return view.extend({
 
 	// The graphs are built again on every sample; they are small SVG and the tab
 	// is only open while someone looks at it. The switch picks the direction for
-	// everything but the two current rates, the DNS cache and the classes.
+	// everything but the two current rates, the DNS cache and the classes. The last
+	// read alone gives the delays and the running totals; the rest waits for a
+	// sample in the window.
 	liveDraw:function(){
-		var lv=this._lv,self=this,smp=lv.samples,last=smp[smp.length-1],t1=last?last.t:Date.now(),
-			vis=smp.filter(function(x){return x.t>=t1-lv.win*1000;}),run=lv.running,st=$('qos-lv-state'),
-			ok=run&&vis.length>1,span=lv.win<120?_('last min'):_('last %d min').format(lv.win/60),dir,rows,sums,pk={};
+		var lv=this._lv,self=this,smp=lv.samples,read=lv.prev,last=smp[smp.length-1],t1=read?read.t:Date.now(),
+			vis=smp.filter(function(x){return x.t>=t1-lv.win*1000;}),run=lv.running,st=$('qos-lv-state'),wait=_('Collecting data...'),
+			span=lv.win<120?_('last min'):_('last %d min').format(lv.win/60),dir,rows,sums,pk={};
 		if(!st)return;
-		dir=lv.dir||(last&&!last.dir.ingress&&last.dir.egress?'egress':'ingress');
-		rows=(last&&last.dir[dir])||[];
+		dir=lv.dir||(read&&!read.dir.ingress&&read.dir.egress?'egress':'ingress');
+		rows=(read&&read.dir[dir])||[];
+		// After a long pause the newest sample is old, so it says nothing about now.
+		if(last&&last.t!==t1)last=null;
 		function at(x){var a=x.dir[dir];return a&&a.length===rows.length?a:null;}
-		function total(x,d){return (x.dir[d]||[]).reduce(function(p,r){return p+r.bps;},0);}
+		function total(x,d){return !x?null:(x.dir[d]||[]).reduce(function(p,r){return p+r.bps;},0);}
 		function pressed(id,v){Array.prototype.forEach.call($(id).childNodes,function(b){
 			var on=b.getAttribute('data-v')===String(v);
 			b.className='cbi-button'+(on?' cbi-button-action':'');
@@ -3288,15 +3292,15 @@ return view.extend({
 		pressed('qos-lv-dir',dir);
 		pressed('qos-lv-win',lv.win);
 		dom.content($('qos-lv-msg'),run===false?E('div',{'class':'alert-message warning'},_('qosify is not running. Start from the Overview tab.')):
-			run==null&&lv.prev?E('div',{'class':'alert-message warning'},_('rpcd is not answering for qosify, so the service state is unknown.')):
+			run==null&&read?E('div',{'class':'alert-message warning'},_('rpcd is not answering for qosify, so the service state is unknown.')):
 			self.readonly?emP(_('The tin graphs need write access to read the CAKE counters.')):'');
 		show('qos-lv-dir',!self.readonly);
-		show('qos-lv-kpi',ok&&rows.length);
+		show('qos-lv-kpi',!self.readonly&&run!==false&&(!read||rows.length));
 		show('qos-lv-tp',!self.readonly&&run!==false);
 		show('qos-lv-tr',!self.readonly);
 		show('qos-lv-dl',!self.readonly);
 		show('qos-lv-row',run!==false);
-		show('qos-lv-ca',ok&&lv.stats&&lv.stats.dns_cache);
+		show('qos-lv-ca',run&&lv.stats&&lv.stats.dns_cache);
 		show('qos-lv-sh',run!==false);
 		// The boxes shown share the row, and on a narrower page the graph has its own.
 		$('qos-lv-row').className='qos-lv-row qos-lv-row'+((self.readonly?1:3)+($('qos-lv-ca').style.display?0:1));
@@ -3308,24 +3312,31 @@ return view.extend({
 			dom.content($('qos-lv-'+id+'-l'),'');
 			$('qos-lv-'+id+'-u').textContent='';
 		}
-		if(!ok){['tp','tr','dl','sh','pk'].forEach(function(i){none(i,_('Collecting data...'));});return;}
+		this.liveKpis(vis,last,dir,rows,total);
+		if(!run||!read){['tp','tr','dl','sh','pk'].forEach(function(i){none(i,wait);});return;}
 
 		if(!rows.length)['tp','tr','dl'].forEach(function(i){none(i,_('No CAKE tin statistics.'));});
 		else{
 			sums=rows.map(function(r,i){
 				return vis.reduce(function(p,x){var a=at(x);if(a){p.bytes+=a[i].bytes;p.drops+=a[i].drop;}return p;},
-					{name:r.name,color:r.color,delay:r.delay,bytes:0,drops:0});
+					{name:r.name,color:r.color,delay:r.delay,bytes:0,drops:vis.length?0:null});
 			});
-			this.liveKpis(vis,last,dir,rows,total);
-			this.liveChart('tp',rows.map(function(r,i){
-				return {name:r.name,color:r.color,fill:true,get:function(x){var a=at(x);return a?a[i].bps:0;}};
-			}),vis,t1,fmtRate,rateUnit);
-			this.liveDonut(sums,total(last,dir));
-			$('qos-lv-tr-u').textContent=span;
 			this.liveTins(sums,span);
+			if(vis.length){
+				this.liveChart('tp',rows.map(function(r,i){
+					return {name:r.name,color:r.color,fill:true,get:function(x){var a=at(x);return a?a[i].bps:0;}};
+				}),vis,t1,fmtRate,rateUnit);
+				this.liveDonut(sums,total(last,dir));
+				$('qos-lv-tr-u').textContent=span;
+			}else{
+				none('tp',wait);
+				none('tr',wait);
+				// The key is there already, so the title keeps its height.
+				dom.content($('qos-lv-tp-l'),rows.map(function(r){return E('span',{},[liveSw(r),r.name,E('b',{},'-')]);}));
+			}
 		}
 		this.liveCache(vis,t1,span);
-		if(this.liveShare(vis,rows))$('qos-lv-sh-u').textContent=span;
+		if(this.liveShare(vis,rows))$('qos-lv-sh-u').textContent=vis.length?span:_('since start');
 		else none('sh',_('No class traffic yet.'));
 
 		vis.forEach(function(x){Object.keys(x.pk).forEach(function(k){
@@ -3337,14 +3348,14 @@ return view.extend({
 			return {name:k,color:c,dash:n-1,get:function(x){return x.pk[k]?x.pk[k].pps:0;}};
 		});
 		if(ps.length)this.liveChart('pk',ps,vis,t1,function(v){return Math.round(v).toLocaleString();},function(){return [1,_('packets/s')];});
-		else none('pk',_('No class traffic yet.'));
+		else none('pk',vis.length?_('No class traffic yet.'):wait);
 		this.liveHover();
 	},
 
 	liveKpis:function(vis,last,dir,rows,total){
-		var lv=this._lv,peak=Math.max.apply(null,vis.map(function(x){return total(x,dir);})),worst=null;
+		var lv=this._lv,peak=vis.length?Math.max.apply(null,vis.map(function(x){return total(x,dir);})):null,worst=null;
 		function kpi(l,v,u){return E('div',{},[E('span',{},l),E('b',{},[v]),' ',E('small',{},[u])]);}
-		function rate(l,v){var u=rateUnit(v);return kpi(l,fmtRate(v/u[0]),u[1]);}
+		function rate(l,v){var u=rateUnit(v||0);return v==null?kpi(l,'-',''):kpi(l,fmtRate(v/u[0]),u[1]);}
 		rows.forEach(function(r){if(r.delay!=null&&(!worst||r.delay>worst.delay))worst=r;});
 		var d=worst?fmtDelay(worst.delay).split(' '):null,w=lv.win/60;
 		dom.content($('qos-lv-kpi'),[
@@ -3452,7 +3463,7 @@ return view.extend({
 
 	// Each tin's part of the bytes in the window, the current rate in the middle.
 	liveDonut:function(rows,now){
-		var tot=rows.reduce(function(p,r){return p+r.bytes;},0),a=0,R=50,C=2*Math.PI*R,u=rateUnit(now),
+		var tot=rows.reduce(function(p,r){return p+r.bytes;},0),a=0,R=50,C=2*Math.PI*R,u=rateUnit(now||0),
 			svg=svgE('svg',{'viewBox':'0 0 120 120','class':'qos-lv-pie','aria-hidden':'true'}),
 			list=rows.slice().sort(function(x,y){return y.bytes-x.bytes;}),c=svgE('circle',{'cx':60,'cy':60,'r':R,'class':'qos-lv-ring'});
 		svg.appendChild(c);
@@ -3465,7 +3476,7 @@ return view.extend({
 			a+=f;
 		});
 		dom.content($('qos-lv-tr-b'),E('div',{'class':'qos-lv-tr'},[
-			E('div',{'class':'qos-lv-pw'},[svg,E('div',{},[E('b',{},fmtRate(now/u[0])),E('small',{},_('%s now').format(u[1]))])]),
+			E('div',{'class':'qos-lv-pw'},[svg,E('div',{},[E('b',{},now==null?'-':fmtRate(now/u[0])),E('small',{},_('%s now').format(u[1]))])]),
 			E('div',{'class':'qos-lv-tl'},list.map(function(r){
 				return E('div',{},[liveSw(r),E('span',{},[r.name]),E('b',{},fmtShare(tot?r.bytes/tot*100:0))]);
 			}))
@@ -3480,17 +3491,19 @@ return view.extend({
 			E('div',{'class':'qos-lv-th'},[E('span',{},_('Tin')),E('span',{},_('Delay now')),E('span',{},_('Drops, %s').format(span))])
 		].concat(rows.map(function(r){
 			return E('div',{},[E('span',{},[liveSw(r),r.name]),liveBar(d?r.delay/d*100:0,r.color),E('b',{},fmtDelay(r.delay)),
-				liveBar(n?r.drops/n*100:0,r.color),E('b',{},Number(r.drops).toLocaleString())]);
+				liveBar(n?r.drops/n*100:0,r.color),E('b',{},r.drops==null?'-':Number(r.drops).toLocaleString())]);
 		}))));
 	},
 
 	// Each class's part of the packets in the window, under the tin its egress
 	// codepoint lands in. get_stats counts both directions together, so the switch
-	// does not change it. A class joins the list with its first packet and stays, and
-	// a tin without one is left out. Without a single CAKE mode, or without the tins
+	// does not change it. Every class counted so far is listed, so the box keeps its
+	// size, and a tin without one is left out. Before the first sample the shares are
+	// of the running totals. Without a single CAKE mode, or without the tins
 	// (read-only), the classes are listed on their own.
 	liveShare:function(vis,rows){
-		var m=this.cakeModes(),c=m.length===1&&TIN_COLORS[m[0]],fold=c&&c.length===rows.length,cl={},all=0,out=[],b=$('qos-lv-sh-b'),top=b.scrollTop,cs;
+		var m=this.cakeModes(),c=m.length===1&&TIN_COLORS[m[0]],fold=c&&c.length===rows.length,cl={},all=0,out=[],b=$('qos-lv-sh-b'),top=b.scrollTop,pk=this._lv.prev.pk,cs;
+		Object.keys(pk).forEach(function(k){if(pk[k].pk)cl[k]={name:k,n:0,color:pk[k].color,tin:pk[k].tin,mark:pk[k].mark};});
 		this._lv.samples.forEach(function(x){Object.keys(x.pk).forEach(function(k){
 			var p=x.pk[k];
 			if(!cl[k]&&p.n)cl[k]={name:k,n:0};
@@ -3499,6 +3512,7 @@ return view.extend({
 		cs=Object.keys(cl).map(function(k){return cl[k];});
 		if(!cs.length)return false;
 		vis.forEach(function(x){cs.forEach(function(r){if(x.pk[r.name]){r.n+=x.pk[r.name].n;all+=x.pk[r.name].n;}});});
+		if(!vis.length)cs.forEach(function(r){r.n=pk[r.name]?pk[r.name].pk:0;all+=r.n;});
 		cs.sort(function(x,y){return y.n-x.n||(x.name<y.name?-1:1);});
 		function line(cls,r,name,mid){
 			var p=all?r.n/all*100:0;
@@ -3537,7 +3551,7 @@ return view.extend({
 		svg.appendChild(l);
 		dom.content(b,[E('b',{'class':'qos-lv-big'},all?Math.round((c.hits||0)*100/all)+'%':'-'),
 			E('div',{'class':'qos-lv-sub'},c.size!=null?_('hit rate, %s entries').format(Number(c.size).toLocaleString()):_('hit rate')),
-			pts?svg:'',E('div',{'class':'qos-lv-sub'},pts?_('Hit rate from 0 to 100%%, %s').format(span):_('No lookups, %s').format(span))]);
+			svg,E('div',{'class':'qos-lv-sub'},!vis.length?_('Collecting data...'):pts?_('Hit rate from 0 to 100%%, %s').format(span):_('No lookups, %s').format(span))]);
 	},
 
 	// get_stats with reset zeroes the counters it reports: the classes, and on
