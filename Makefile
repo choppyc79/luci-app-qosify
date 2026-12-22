@@ -86,15 +86,15 @@ endef
 # run after this one, so a copy of cleanup waits in the background for qosify to
 # exit. If qosify stays installed and running it touches nothing. The copy is a
 # mktemp file: a fixed /tmp name could be created first by another user and
-# rewritten before root runs it.
+# rewritten before root runs it. It is made in the foreground, before the source
+# is removed; the subshell holds none of apk's pipes, or apk would wait for it.
 define Package/luci-app-qosify/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || [ "$${PKG_UPGRADE}" = 1 ] || {
 	t=$$(mktemp /tmp/qosify-luci-cleanup.XXXXXX) && {
-		cat /usr/share/qosify-luci/cleanup > "$$t" && chmod 700 "$$t" &&
-			"$$t" wait
-		rm -f "$$t"
-	} </dev/null >/dev/null 2>&1 &
+		cat /usr/share/qosify-luci/cleanup > "$$t" && chmod 700 "$$t"
+		( "$$t" wait; rm -f "$$t" ) </dev/null >/dev/null 2>&1 &
+	}
 }
 exit 0
 endef
