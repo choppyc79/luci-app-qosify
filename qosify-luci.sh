@@ -1101,10 +1101,9 @@ function setDefaultsList(text,pattern){
 	var item="\tlist defaults '"+pattern+"'";
 	// A section that had no defaults line gets one after its last option.
 	function add(){
-		var n=0;
-		while(out.length&&out[out.length-1].trim()===''){out.pop();n++;}
-		out.push(item);
-		while(n--)out.push('');
+		var n=out.length;
+		while(/^\s*(#|$)/.test(out[n-1]))n--;
+		out.splice(n,0,item);
 	}
 	for(i=0;i<lines.length;i++){
 		l=lines[i];
@@ -1245,10 +1244,11 @@ function ifLint(s,dev){
 		w.push(_('disabled is set to "%s" — config_get_bool does not recognise that, so the section stays enabled').format(s.disabled));
 	return w;
 }
-// Locate config blocks in raw UCI text: {type,name,start,end} (end = last non-blank
-// line). Headers may be bare, single- or double-quoted — all three are valid UCI —
-// and uci ends a token at # and treats ; as a statement separator, so a trailing
-// comment or `config x; option y z` is a header too.
+// Locate config blocks in raw UCI text: {type,name,start,end} (end = last statement,
+// as a comment below it may belong to the next section). Headers may be bare, single-
+// or double-quoted — all three are valid UCI — and uci ends a token at # and treats ;
+// as a statement separator, so a trailing comment or `config x; option y z` is a
+// header too.
 function unq(s){return String(s||'').replace(/^["']|["']$/g,'');}
 function cfgSections(txt){
 	var out=[],cur=null,lines=(txt||'').split('\n');
@@ -1256,7 +1256,7 @@ function cfgSections(txt){
 		var head=lines[i].replace(/#[\s\S]*$/,'').split(';')[0];
 		var m=/^\s*config\s+(\S+)(?:\s+(\S+))?\s*$/.exec(head);
 		if(m){cur={type:unq(m[1]),name:unq(m[2]),start:i,end:i};out.push(cur);}
-		else if(cur&&trim(lines[i])!=='')cur.end=i;
+		else if(cur&&!/^\s*(#|$)/.test(lines[i]))cur.end=i;
 	}
 	return out;
 }
