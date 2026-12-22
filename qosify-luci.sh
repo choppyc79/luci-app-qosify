@@ -2402,8 +2402,8 @@ return view.extend({
 	},
 
 	// ubus call qosify add/remove. The entries live in the running daemon only:
-	// a reload keeps them, a restart drops them. dump lists them with user set, and
-	// one on a match from the files overrides it until it expires or is removed.
+	// a reload keeps them, a restart drops them. dump lists them with user set. One on
+	// a match from the files overrides it, and loses its timeout when they load again.
 	dynSect:function(){
 		var self=this,d=uci.sections('qosify','defaults')[0]||{};
 		var qr=[['match',4,E('select',{'class':'cbi-input-select','id':'qdy-type','aria-label':_('match')},DYN_KEYS.map(function(k){return E('option',{'value':k},k);}))],
@@ -2413,7 +2413,7 @@ return view.extend({
 			['timeout',4,E('input',{'type':'number','min':'-1','max':INTMAX.timeout,'class':'cbi-input-text','id':'qdy-tmo','aria-label':'timeout','placeholder':d.timeout||'3600'})],
 			['',2,E('button',{'class':'cbi-button cbi-button-add','click':function(){return self.dynAdd();}},_('Add'))]];
 		var f=fold('qos-dyn-sect',_('Dynamic Entries'),[
-			sdesc(_('Added to the running qosify at once and not saved: an entry expires after its timeout (the defaults timeout when left empty) and a qosify restart drops it. One on a match from the rules file overrides it until then.')),
+			sdesc(_('Added to the running qosify at once and not saved: a qosify restart drops it. A port or dns entry expires after its timeout (the defaults timeout when left empty); an address stays at least 300 s longer, and as long as it has traffic. One on a match from the rules file overrides that rule, and once the rules are loaded again it stays until you remove it.')),
 			colTable(qr,[E('tr',{'class':'tr cbi-section-table-titles'},qr.map(function(c){return E('th',{'class':'th','title':c[0]},c[0]);})),
 				E('tr',{'class':'tr cbi-section-table-row'},qr.map(function(c){return E('td',{'class':'td','data-title':c[0]},c[2]);}))]),
 			E('div',{'id':'qos-dyn'},emP(_('Loading...')))],false);
