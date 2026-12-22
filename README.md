@@ -294,7 +294,9 @@ device that still carries qosify's filters. Another shaper such as SQM on the sa
 
 **Sysupgrade** — the installer lists its files and `/etc/qosify` in `/lib/upgrade/keep.d/luci-app-qosify`,
 so the app and every mapping file survive sysupgrade, attended sysupgrade and owut. The package lists
-only `/etc/qosify` there, which keeps your mapping files.
+only `/etc/qosify` there, which keeps your mapping files. A stock image does not include qosify itself,
+so the page stays hidden until you run `sh /root/qosify-luci.sh install` (or install the package)
+again; your config and rules files are kept.
 
 ## Custom firmware
 
