@@ -1199,7 +1199,8 @@ function ifCfg(s,dev){
 	return {
 		bw_up:s.bandwidth_up||s.bandwidth||'',
 		bw_dn:s.bandwidth_down||s.bandwidth||'',
-		mode:s.mode||'diffserv4',
+		// tc reads diffserv as diffserv4.
+		mode:s.mode==='diffserv'?'diffserv4':s.mode||'diffserv4',
 		ingress:numBool(s.ingress,true),
 		egress:numBool(s.egress,true),
 		host_isolate:numBool(s.host_isolate,true),
@@ -1215,7 +1216,7 @@ function ifLint(s,dev){
 	var w=[],c=ifCfg(s,dev);
 	if(!s.name)w.push(_('name is not set — qosify.init sends an empty device name and this section is never applied'));
 	else if(String(s.name).length>NAME_MAX||/'/.test(s.name))w.push(_('name "%s" is dropped by qosify — it takes at most %d characters and no quote').format(s.name,NAME_MAX));
-	if(s.mode&&MODES.indexOf(s.mode)<0)w.push(_('mode "%s" is not a CAKE diffserv mode — tc refuses the qdisc, so nothing is shaped although qosify reports the section active').format(s.mode));
+	if(s.mode&&s.mode!=='diffserv'&&MODES.indexOf(s.mode)<0)w.push(_('mode "%s" is not a CAKE diffserv mode — tc refuses the qdisc, so nothing is shaped although qosify reports the section active').format(s.mode));
 	['bandwidth_up','bandwidth_down','bandwidth'].forEach(function(k){
 		if(s[k]&&!RATE.test(String(s[k])))w.push(_('%s "%s" is not a tc rate — tc refuses the qdisc, so nothing is shaped although qosify reports the section active').format(k,s[k]));
 	});
