@@ -715,7 +715,8 @@ JSEOF
 install_view() {
 	echo "[*] Writing view..."
 	mkdir -p "$VIEW_DIR"
-	cat > "$VIEW_DIR/main.js" << 'JSEOF' || fail "$VIEW_DIR/main.js"
+	# Versioned stylesheet URL, so an update is not served from the browser cache.
+	sed "s/@VERSION@/$VERSION/" > "$VIEW_DIR/main.js" << 'JSEOF' || fail "$VIEW_DIR/main.js"
 // SPDX-License-Identifier: MIT
 'use strict';
 'require view';
@@ -4120,8 +4121,6 @@ return view.extend({
 });
 JSEOF
 	[ -s "$VIEW_DIR/main.js" ] || { echo "[ERROR] Failed writing $VIEW_DIR/main.js"; exit 1; }
-	# Versioned stylesheet URL, so an update is not served from the browser cache.
-	sed -i "s/@VERSION@/$VERSION/" "$VIEW_DIR/main.js"
 	cat > "$VIEW_DIR/qosify.css" << 'CSSEOF' || fail "$VIEW_DIR/qosify.css"
 /* SPDX-License-Identifier: MIT */
 
@@ -5231,7 +5230,13 @@ save_installer() {
 	SRC=$(readlink -f "$0" 2>/dev/null)
 	[ -n "$SRC" ] && [ -f "$SRC" ] || return 0
 	[ "$SRC" = "/root/qosify-luci.sh" ] && return 0
-	cp "$SRC" /root/qosify-luci.sh 2>/dev/null
+	# Piped into sh, $0 is not this script.
+	grep -q '^VERSION="' "$SRC" || return 0
+	cp "$SRC" /root/qosify-luci.sh 2>/dev/null || {
+		rm -f /root/qosify-luci.sh
+		echo "[!] No space to keep a copy of the installer in /root"
+		return 0
+	}
 	chmod +x /root/qosify-luci.sh 2>/dev/null
 }
 
