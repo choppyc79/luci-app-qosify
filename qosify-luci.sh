@@ -5355,6 +5355,7 @@ JSEOF
 }
 
 #qos-app .qa details:not(.cbi-section) .td {
+	white-space: normal;
 	padding: var(--qos-pad);
 	border-top: 1px solid var(--qos-ln);
 }
