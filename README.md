@@ -48,9 +48,13 @@ number, so this feed is added with a tag and the package is installed from that 
 
 ```
 wget -O /etc/apk/keys/qosify-feed-apk.pem https://choppyc79.github.io/luci-app-qosify/keys/qosify-feed-apk.pem
+echo /etc/apk/keys/qosify-feed-apk.pem >> /etc/sysupgrade.conf
 echo "@qosify https://choppyc79.github.io/luci-app-qosify/stable/apk/packages.adb" >> /etc/apk/repositories.d/customfeeds.list
 apk update && apk add luci-app-qosify@qosify
 ```
+
+The `sysupgrade.conf` line keeps the key over a sysupgrade, which keeps the feed line by itself.
+Without the key, `apk upgrade` stops on the feed.
 
 On 24.10 and older (opkg), not yet tested on a router:
 
@@ -63,7 +67,7 @@ opkg update && opkg install luci-app-qosify
 
 ### Switching feeds
 
-The installer can set the feed for you, on apk and opkg. It adds the key if needed, keeps a single
+The installer can set the feed for you, on apk and opkg. It adds the key, keeps a single
 feed line (so the two feeds are never listed together) and installs or upgrades the package from
 that feed. Run it on the router over SSH, with `stable` or `testing` at the end:
 

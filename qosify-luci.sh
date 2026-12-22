@@ -5380,6 +5380,11 @@ add_line() {
 	echo "$2" >> "$1"
 }
 
+# sysupgrade.conf is the user's own keep list; no package writes to it.
+keep_path() {
+	grep -qxF "$1" /etc/sysupgrade.conf 2>/dev/null || add_line /etc/sysupgrade.conf "$1"
+}
+
 # Keep one line for this feed, so a second run or a switch never leaves both
 # feeds listed (the package manager would then pick the higher version).
 set_feed_line() {
@@ -5404,6 +5409,9 @@ feed_switch() {
 		fi
 		rm -f "$tmp"
 		[ -s "$key" ] || { rm -f "$key"; echo "[ERROR] Could not download the feed key"; exit 1; }
+		# sysupgrade keeps customfeeds.list but not the key, and apk upgrade stops
+		# on a feed it cannot verify.
+		keep_path "$key"
 		set_feed_line "$APK_FEEDS" "@qosify $FEED_URL/$1/apk/packages.adb"
 	elif command -v opkg >/dev/null 2>&1; then
 		key=$(mktemp) || exit 1
