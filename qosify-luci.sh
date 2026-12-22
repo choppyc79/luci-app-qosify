@@ -2373,7 +2373,7 @@ return view.extend({
 				['<ipaddr>',_('IPv4 address, e.g. 1.1.1.1')],
 				['<ipv6addr>',_('IPv6 address, e.g. ff01::1')],
 				['dns:<pattern>',_('fnmatch() pattern supporting * and ? as wildcard characters')],
-				['dns:/<regex>',_('POSIX.2 extended regular expression for matching hostnames. Only works if dns lookups are passed to qosify via the add_dns_host ubus call.')],
+				['dns:/<regex>',_('POSIX.2 extended regular expression for matching hostnames. For every dns: form qosify reads the DNS replies on the shaped device and the lookups dnsmasq reports; names resolved over DoH or DoT past the router are not seen.')],
 				['dns_c:...',_('Meant to match cname entries only; qosify up to 143d71d loads it like dns:...')],
 				['dns_q:...',_('Same as dns:... (accepted by qosify, but not in its README)')],
 				['+<dscp>',_('Only override the DSCP value if it is zero')]
