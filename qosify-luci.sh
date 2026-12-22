@@ -288,6 +288,9 @@ if [ "$1" = wait ]; then
 	done
 fi
 
+# clear_dev would also take the qdiscs of a running qosify.
+pidof qosify >/dev/null && exit 0
+
 for dev in $DEVS; do clear_dev "$dev"; done
 
 # ifb-dns is qosify's fixed DNS ifb, not derived from any section, and a stop
