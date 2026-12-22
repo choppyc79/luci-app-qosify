@@ -3738,7 +3738,9 @@ return view.extend({
 			var txt=r[0]||'',st=r[1];
 			if(!trim(txt)&&st&&st.size>0)
 				throw new Error(_('%s came back empty although it is %d bytes on disk — refusing to overwrite it').format(UCI_PATH,st.size));
-			return restoreConfig('qosify',setOpts(txt,sn.type,sn.name,sn.idx,kv));
+			var next=setOpts(txt,sn.type,sn.name,sn.idx,kv),big=sizeError(next);
+			if(big)throw new Error(big);
+			return restoreConfig('qosify',next);
 		}).then(function(){
 			written=true;
 			return callUciRevert('qosify');
@@ -4114,7 +4116,9 @@ return view.extend({
 		if(!rulePattern(name))
 			throw new Error(_('%s cannot be made the active rule set: use only letters, digits, space and . _ + - in the file name.').format(name));
 		var cur=await readConfig('qosify');
-		var next=configData(setDefaultsList(configText(cur.data),rulePattern(name)));
+		var text=setDefaultsList(configText(cur.data),rulePattern(name)),big=sizeError(text);
+		if(big)throw new Error(big);
+		var next=configData(text);
 		var result=await callFileWrite('qosify',next,cur.stamp);
 		if(!result||!result.saved)throw new Error(_('Could not update %s.').format(UCI_PATH));
 		await callUciRevert('qosify');
