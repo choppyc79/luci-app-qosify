@@ -3903,22 +3903,26 @@ return view.extend({
 
 	// Runs on every poll tick, so only changed text is written. The widest row of
 	// the tin table sets --qos-col: the CSS sizes the font by it, so the columns fit,
-	// and only the long qdisc lines wrap. ctx.qstatus null means the fork has not returned yet, '' means
-	// it returned nothing -- the two used to look the same on screen.
+	// and only the long qdisc lines wrap. ctx.qstatus null means the fork has not returned
+	// yet, so the last output stays up; '' means it returned nothing. Text being selected
+	// is left alone, as writing it would drop the selection.
 	fillStatus:function(body,ctx){
 		var pre=body.querySelector('#qos-st-pre'),msg=body.querySelector('#qos-st-msg');
 		if(!pre||!msg)return;
 		var note=function(t){dom.content(msg,emP(t));};
 		if(!ctx.running){
 			pre.style.display='none';
+			pre.firstChild.textContent='';
 			dom.content(msg,E('div',{'class':'alert-message warning'},ctx.running==null?
 				_('rpcd is not answering for qosify, so the service state is unknown.'):
 				_('qosify is not running. Start from the Overview tab.')));
 			return;
 		}
+		if(ctx.qstatus==null&&pre.textContent)return;
 		pre.style.display=ctx.qstatus?'':'none';
 		if(ctx.qstatus){
-			if(pre.textContent!==ctx.qstatus){
+			var sel=window.getSelection();
+			if(pre.textContent!==ctx.qstatus&&!(sel&&!sel.isCollapsed&&sel.containsNode(pre,true))){
 				pre.firstChild.textContent=ctx.qstatus;
 				pre.style.setProperty('--qos-col',ctx.qstatus.split('\n').reduce(function(n,l){return /^ {2}/.test(l)?Math.max(n,l.length):n;},40));
 			}
