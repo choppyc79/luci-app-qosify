@@ -3,6 +3,10 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.58 — 2026-12-22
+
+- **Counters**: Reset counters is at the bottom right, in line with the buttons on Config and Rules.
+
 ## v3.2.57 — 2026-12-22
 
 - **Material**: In dark mode the Live readout, and the heading and total rows that stay in view over a long list on Live
