@@ -686,8 +686,9 @@ return baseclass.extend({
 
 	// Reads stored or deflated entries, as written by this app or a desktop ZIP tool.
 	// Each entry is checked against its size limit and CRC; ZIP64, encryption and
-	// other methods are refused. Folders are left out.
-	read:async function(buffer,maxFiles,maxSize){
+	// other methods are refused. Folders are left out. An entry that want(path)
+	// turns down is returned unread, with bytes null, so it cannot stop the rest.
+	read:async function(buffer,maxFiles,maxSize,want){
 		var view=new DataView(buffer),bytes=new Uint8Array(buffer),end=-1;
 		for(var i=bytes.length-22;i>=Math.max(0,bytes.length-22-0xffff);i--)
 			if(view.getUint32(i,true)===0x06054b50){end=i;break;}
@@ -703,6 +704,7 @@ return baseclass.extend({
 			var path=flags&0x800?decoder.decode(raw):String.fromCharCode.apply(null,raw);
 			pos+=46+nlen+view.getUint16(pos+30,true)+view.getUint16(pos+32,true);
 			if(/\/$/.test(path))continue;
+			if(want&&!want(path)){out.push({path:path,bytes:null});continue;}
 			if(flags&1)throw new Error(_('%s is encrypted.').format(path));
 			if(method!==0&&method!==8)throw new Error(_('%s uses an unsupported compression method.').format(path));
 			if(size>maxSize)throw new Error(_('%s is larger than %d bytes.').format(path,maxSize));
@@ -1141,6 +1143,11 @@ var RULE_SLOT=/^0[1-5]-[A-Za-z0-9._+ -]+\.conf$/;
 // base64 plus the JSON around it must fit uhttpd's 64 KB limit on a ubus POST.
 var MAX_FILE=48128;
 function sizeError(d){return new TextEncoder().encode(d).length>MAX_FILE?_('File too large (max 47KB)'):null;}
+// The config or rules file a ZIP path stands for, or null for one a restore leaves out.
+function restoreName(path){
+	var m=path.replace(/\\/g,'/').match(/(?:^|\/)etc\/(?:config\/(qosify)|qosify\/([^/]+))$/),n=m?(m[1]||m[2]):null;
+	return n==='qosify'||n===DEFAULT_RULES||RULE_SLOT.test(n)?n:null;
+}
 function readUpload(f){
 	return new Promise(function(res,rej){
 		if(f.size<1)return rej(_('Empty file'));
@@ -2627,17 +2634,17 @@ return view.extend({
 		try{
 			if(f.size>1048576)throw new Error(_('File too large (max 1MB)'));
 			var decoder=new TextDecoder('utf-8',{fatal:true}),seen={};
-			var entries=await zip.read(await f.arrayBuffer(),64,MAX_FILE);
+			var entries=await zip.read(await f.arrayBuffer(),64,MAX_FILE,restoreName);
 			entries.forEach(function(e){
-				var p=e.path.replace(/\\/g,'/'),m=p.match(/(?:^|\/)etc\/(?:config\/(qosify)|qosify\/([^/]+))$/);
-				var name=m?(m[1]||m[2]):null;
-				if(!name||(name!=='qosify'&&name!==DEFAULT_RULES&&!RULE_SLOT.test(name))){skipped.push(e.path);return;}
+				var name=restoreName(e.path);
+				if(!name){skipped.push(e.path);return;}
 				if(seen[name])throw new Error(_('%s is in the ZIP more than once.').format(configPath(name)));
 				seen[name]=true;
 				var d;
 				try{d=decoder.decode(e.bytes).replace(/\r\n/g,'\n');}
 				catch(err){throw new Error(_('%s: %s').format(configPath(name),_('Binary content rejected')),{cause:err});}
-				if(!d.length)throw new Error(_('%s: %s').format(configPath(name),_('Empty file')));
+				// A rules file can be saved empty in the editor, so a backup can hold one.
+				if(!d.length&&name==='qosify')throw new Error(_('%s: %s').format(configPath(name),_('Empty file')));
 				var v=name==='qosify'?validateUci(d):validateRules(d);
 				if(v)throw new Error(configPath(name)+': '+v);
 				list.push([name,d]);
