@@ -1616,14 +1616,14 @@ function kvTable(rows,id,cls){return E('table',{'class':cls?'table '+cls:'table'
 function emRow(t){return E('tr',{'class':'tr placeholder'},E('td',{'class':'td'},E('em',{},tx(t))));}
 function emP(t){return E('p',{},E('em',{},tx(t)));}
 function gridTable(head,rows,empty){
-	return E('table',{'class':'table cbi-section-table'},[E('tr',{'class':'tr cbi-section-table-titles'},head.map(function(h){return E('th',{'class':'th'},h);}))]
-		.concat(rows.length?rows.map(function(r){return E('tr',{'class':'tr cbi-section-table-row'},r.map(function(c,i){return E('td',{'class':'td','data-title':head[i]},c);}));}):[emRow(empty)]));
+	return E('table',{'class':'table cbi-section-table'},[E('tr',{'class':'tr cbi-section-table-titles'},head.map(function(h,i){return E('th',{'class':i?'th':'th left'},h);}))]
+		.concat(rows.length?rows.map(function(r){return E('tr',{'class':'tr cbi-section-table-row'},r.map(function(c,i){return E('td',{'class':i?'td':'td left','data-title':head[i]},c);}));}):[emRow(empty)]));
 }
 // A section that folds, its open state kept for the browser session.
 function fold(id,title,kids,open){
 	var k='qosify.fold.'+id,st=null,d;
 	try{st=sessionStorage.getItem(k);}catch(e){}
-	d=E('details',{'class':'cbi-section','id':id,'open':(st==null?open:st==='1')?'':null},[E('summary',{},E('h3',{},title))].concat(kids));
+	d=E('details',{'class':'cbi-section qos-frame','id':id,'open':(st==null?open:st==='1')?'':null},[E('summary',{},E('h3',{},title)),E('div',{'class':'qos-in'},kids)]);
 	d.addEventListener('toggle',function(){try{sessionStorage.setItem(k,d.open?'1':'0');}catch(e){}});
 	return d;
 }
@@ -1849,7 +1849,7 @@ return view.extend({
 			for(k in t){
 				e=t[k]||{};
 				var s=sect(k);
-				out.push(E('div',{'class':'cbi-section qos-frame'},[E('h3',{},tx((g==='devices'?_('device %s'):_('interface %s')).format(k))),
+				out.push(E('div',{'class':'cbi-section qos-frame'},[E('h3',{},tx((g==='devices'?_('Device %s'):_('Interface %s')).format(k))),
 					kvTable([
 						kvRow(_('State'),badge(e.active?'success':'danger',e.active?_('active'):_('inactive'))),
 						kvRow(_('Device'),E('code',{},[e.ifname||'-'])),
@@ -1967,7 +1967,7 @@ return view.extend({
 		var wrap=E('div',{},grp);
 		ui.tabs.initTabGroup(grp.childNodes);
 		return [
-			E('h3',{},tx(_('%s quick settings').format(sn?sn.type+(sn.name?' '+sn.name:''):'interface wan'))),
+			E('h3',{},tx(_('Quick settings: %s').format(sn?sn.name||sn.type:'wan'))),
 			wrap,
 			E('div',{'class':'cbi-page-actions'},
 				E('button',{'class':'cbi-button cbi-button-apply','click':function(){return self.saveQuick();}},_('Save & Apply')))
@@ -2248,7 +2248,7 @@ return view.extend({
 		],false));
 		section.appendChild(qa);
 		section.addEventListener('toggle',function(){self.fitEditor();},true);
-		section.appendChild(this.editorSect('qos-config-ta',UCI_PATH,ctx.cfgRaw,ctx.cfgStat,function(){return self.clearCfg();},function(){return self.saveConfig();},{'id':'qos-cf-ed'}));
+		section.appendChild(this.editorSect('qos-config-ta',UCI_PATH,[_('Config editor'),E('code',{},UCI_PATH)],ctx.cfgRaw,ctx.cfgStat,function(){return self.clearCfg();},function(){return self.saveConfig();},{'class':'qos-frame','id':'qos-cf-ed'}));
 		return section;
 	},
 
@@ -2367,12 +2367,12 @@ return view.extend({
 		});
 	},
 
-	editorSect:function(id,path,text,st,clear,save,attrs){
+	editorSect:function(id,label,title,text,st,clear,save,attrs){
 		// As text, not innerHTML, which decodes &amp; and the like in the file.
-		var ta=E('textarea',{'id':id,'class':'cbi-input-textarea','style':'width:100%','rows':28,'spellcheck':'false','wrap':'off','aria-label':path},[text||'']);
+		var ta=E('textarea',{'id':id,'class':'cbi-input-textarea','style':'width:100%','rows':28,'spellcheck':'false','wrap':'off','aria-label':label},[text||'']);
 		ta.dataset.orig=text||'';
 		stampFile(ta,st);
-		return sect(path,[
+		return sect(title,[
 			ta,
 			E('div',{'class':'cbi-page-actions'},[
 				E('button',{'class':'cbi-button','click':clear},_('Clear')),' ',
@@ -2416,8 +2416,8 @@ return view.extend({
 			'change':function(){return self.selectRule(this.value);}},this.ruleOptions());
 		select.value=this.ruleName;
 		select.disabled=!this.ruleFiles||!this.ruleFiles.files.length;
-		var editor=this.editorSect('qos-rules-ta',_('Rules editor'),'',null,
-			function(){return self.clearRules();},function(){return self.saveRules();},{'class':'qos-box','id':'qos-ru-ed'});
+		var editor=this.editorSect('qos-rules-ta',_('Rules editor'),_('Rules editor'),'',null,
+			function(){return self.clearRules();},function(){return self.saveRules();},{'class':'qos-frame','id':'qos-ru-ed'});
 		var controls={select:select,info:E('div',{'id':'qos-rule-info','aria-live':'polite'}),
 			text:editor.querySelector('textarea'),buttons:Array.from(editor.querySelectorAll('button'))};
 		controls.buttons.push(section.querySelector('#qos-rule-add'));
@@ -2536,7 +2536,7 @@ return view.extend({
 
 	tabAdvanced:function(ctx){
 		var self=this;
-		var box={'class':'qos-box'};
+		var box={'class':'qos-frame'};
 		return E('div',{'id':'qos-ad'},[
 			sect(_('Config and rules files'),[
 				sdesc(_('Make a rules file active, download, upload over or delete it. qosify loads the active rules file only; %s is the base set and cannot be deleted.').format(DEFAULT_RULES)),
@@ -2551,8 +2551,8 @@ return view.extend({
 					}},_('Download all configs (.zip)')),' ',
 					self.restoreButton()
 				])
-			],{'class':'qos-box','id':'qos-ad-bk'}),
-			sect(_('Maintenance'),[
+			],{'class':'qos-frame','id':'qos-ad-bk'}),
+			E('div',{'class':'qos-two'},[sect(_('Maintenance'),[
 				E('div',{'class':'qos-inline'},[
 					E('span',{'class':'qos-inline-txt'},_('Looks up every shaped device again: one that now exists is started and one that has gone is stopped. The result shows in the interface boxes on the Overview tab.')),
 					E('button',{'class':'cbi-button cbi-button-action','id':'qos-btn-chkdev','click':function(){return self.checkDevices();}},_('Check Devices'))
@@ -2563,7 +2563,7 @@ return view.extend({
 					E('span',{'class':'qos-inline-txt'},_('Replaces %s and %s with the qosify package templates and makes %s the only active rules file. Other rules files stay on disk. Shaping is left disabled.').format(UCI_PATH,RULES_PATH,DEFAULT_RULES)),
 					E('button',{'class':'cbi-button cbi-button-negative','click':function(){return self.resetDefaults();}},_('Reset'))
 				])
-			],box)
+			],box)])
 		]);
 	},
 
@@ -2956,7 +2956,7 @@ return view.extend({
 
 	tabStatus:function(ctx){
 		var section=E('div',{'id':'qos-st'});
-		var fs1=sect(_('qosify-status'));
+		var fs1=sect([_('CAKE statistics'),E('code',{},'qosify-status')],[],{'class':'qos-frame'});
 		var body=E('div',{'id':'qos-st-body'},[
 			E('pre',{'id':'qos-st-pre','style':'display:none'}),
 			E('div',{'id':'qos-st-msg'})
@@ -4729,6 +4729,8 @@ JSEOF
 	/* The table cell padding; every box and row uses it, so all tabs line up. */
 	--qos-pad: .45em .75em;
 	--qos-ctl: 2.4em;
+	/* The label column of the Overview boxes and the quick settings. */
+	--qos-lab: 13em;
 }
 
 /* The service bar is the theme's own .cbi-page-actions, sized and drawn as
@@ -4767,9 +4769,9 @@ JSEOF
 	border-top-color: var(--qos-ln);
 }
 
-/* A folding section is a details.cbi-section whose summary holds the theme's h3. */
+/* A folding section is a details.cbi-section whose summary is the title bar and
+   holds the theme's h3. */
 #qos-app .cbi-section > summary {
-	margin: 0 0 var(--qos-gap);
 	cursor: pointer;
 	list-style: none;
 }
@@ -4780,8 +4782,6 @@ JSEOF
 
 #qos-app .cbi-section > summary::before {
 	content: "\25B8";
-	display: inline-block;
-	width: 1.1em;
 	transition: transform .15s;
 }
 
@@ -4790,48 +4790,18 @@ JSEOF
 }
 
 #qos-app details.cbi-section:not([open]) > summary {
-	margin-bottom: 0;
+	border-bottom: 0;
 }
 
 #qos-app summary > h3 {
-	display: inline;
 	margin: 0;
-}
-
-/* Quick Add and Reference folds, and every Advanced section, each get their
-   own box, drawn like the quick settings and counters boxes, with a heading
-   sized to the rest of the app. */
-#qos-app .qa > details.cbi-section,
-#qos-app .cbi-section.qos-box {
-	margin: 0 0 var(--qos-gap);
-	padding: var(--qos-pad);
-	border: 1px solid var(--qos-bd);
-	border-radius: var(--qos-r);
-}
-
-#qos-app .qa > details.cbi-section > summary > h3,
-#qos-app .qos-box > h3 {
-	font-size: 1em;
-	font-weight: 600;
-	line-height: 1.4;
 	padding: 0;
+	border: 0;
+	font: inherit;
 }
 
-#qos-app .qos-box > h3 {
-	margin: 0 0 var(--qos-gap);
-}
-
-/* Advanced: every section is a box with a table and its buttons on the right. */
-#qos-ad .cbi-page-actions {
-	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	gap: .4em;
-	margin: var(--qos-gap) 0 0;
-}
-
-#qos-ad .cbi-page-actions::after {
-	content: none;
+#qos-app .qos-in {
+	padding: .6em .75em;
 }
 
 /* A one-line explanation with its button beside it, in place of a one-row table. */
@@ -4841,22 +4811,17 @@ JSEOF
 	justify-content: space-between;
 	flex-wrap: wrap;
 	gap: .5em var(--qos-gap);
+	padding: .75em;
 }
 
 #qos-ad .qos-inline-txt {
 	flex: 1 1 20em;
 	min-width: 0;
-	opacity: .85;
+	opacity: .75;
+	font-size: .9em;
 }
 
-/* Bootstrap floats an action button left; every Advanced button sits right. */
-#qos-ad .cbi-page-actions > * {
-	float: none;
-	margin: 0;
-}
-
-/* Rules editor: a box like Quick Add, with the file select on one line (label
-   beside the field, as in the quick settings) and the buttons on the right. */
+/* Rules editor: the file select and the active tick share the line under the title. */
 /* Footstrap sets justify-content: space-between and a bottom hairline on .cbi-value
    in a cascade layer; these unlayered rules take the label and field to the left. */
 #qos-ru-ed .cbi-value {
@@ -4864,8 +4829,9 @@ JSEOF
 	justify-content: flex-start;
 	border-bottom: 0;
 	align-items: center;
+	flex: 0 1 28em;
+	flex-wrap: nowrap;
 	gap: .75em;
-	margin: 0 0 var(--qos-gap);
 	padding: 0;
 }
 
@@ -4880,7 +4846,7 @@ JSEOF
 }
 
 #qos-ru-ed .cbi-value-field {
-	flex: 0 1 28em;
+	flex: 1 1 auto;
 	float: none;
 	width: auto;
 	margin: 0;
@@ -4894,41 +4860,23 @@ JSEOF
 	box-sizing: border-box;
 }
 
-#qos-ru-ed .qos-ru-active {
-	margin: 0 0 var(--qos-gap);
+#qos-ru-ed .qos-ru-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .4em 1.5em;
+	padding: var(--qos-pad);
+	border-bottom: 1px solid var(--qos-ln);
 }
 
+#qos-ru-ed .qos-ru-head > *,
 #qos-ru-ed .qos-ru-head .cbi-section-descr,
 #qos-ru-ed .qos-ru-head p {
-	margin: 0 0 var(--qos-gap);
-}
-
-#qos-ru-ed #qos-rules-ta {
-	display: block;
-	padding: var(--qos-pad);
-	color: inherit;
-	background: var(--background-color-high, transparent);
-	border: 1px solid var(--qos-bd);
-	border-radius: var(--qos-r);
-}
-
-#qos-ru-ed .cbi-page-actions,
-#qos-cf-ed .cbi-page-actions {
-	display: flex;
-	justify-content: flex-end;
-	gap: .4em;
-	margin: var(--qos-gap) 0 0;
-}
-
-#qos-ru-ed .cbi-page-actions::after,
-#qos-cf-ed .cbi-page-actions::after {
-	content: none;
-}
-
-#qos-ru-ed .cbi-page-actions > *,
-#qos-cf-ed .cbi-page-actions > * {
-	float: none;
 	margin: 0;
+}
+
+#qos-ru-ed #qos-rule-info:empty {
+	display: none;
 }
 
 #qos-ad-bk .th:last-child,
@@ -4961,11 +4909,11 @@ JSEOF
 
 /* The label column is narrower than the markup's 33%, so a value sits by its label. */
 .qos-svc-tbl .td:first-child {
-	width: 10em;
+	width: var(--qos-lab);
 }
 
-/* Four boxes in two columns, one column on a phone. */
-#qos-svc-sect .qos-two {
+/* Boxes in two columns, one column on a phone. */
+#qos-app .qos-two {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
 	gap: var(--qos-gap);
@@ -4990,7 +4938,12 @@ JSEOF
 	margin: 0;
 }
 
-#qos-app .qos-frame > h3 {
+#qos-app .qos-frame > h3,
+#qos-app .qos-frame > summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .2em .6em;
 	margin: 0;
 	padding: var(--qos-pad);
 	border-bottom: 1px solid var(--qos-ln);
@@ -4998,6 +4951,46 @@ JSEOF
 	font-size: 1em;
 	font-weight: 600;
 	line-height: 1.6;
+}
+
+/* The file or command a box shows, at the right of its title. */
+#qos-app .qos-frame > h3 > code {
+	margin-left: auto;
+	font-size: .85em;
+	font-weight: normal;
+	text-transform: none;
+}
+
+/* The buttons close a box. A theme pads, floats and draws its action bar its own
+   way, so all of that is set here. */
+#qos-app .qos-frame > .cbi-page-actions,
+#qos-app #qos-svc-btns {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: .4em;
+	margin: 0;
+	padding: .6em .75em;
+	border: 0;
+	border-top: 1px solid var(--qos-ln);
+	background: var(--qos-hd);
+}
+
+#qos-app .qos-frame > .cbi-page-actions::before,
+#qos-app .qos-frame > .cbi-page-actions::after {
+	content: none;
+}
+
+#qos-app .qos-frame > .cbi-page-actions > * {
+	float: none;
+	margin: 0;
+}
+
+#qos-app .qos-frame > .cbi-section-descr {
+	margin: 0;
+	padding: var(--qos-pad);
+	border-bottom: 1px solid var(--qos-ln);
+	font-size: .9em;
 }
 
 #qos-app .qos-frame > .table {
@@ -5022,14 +5015,13 @@ JSEOF
 	font-variant-numeric: tabular-nums;
 }
 
-#qos-svc-sect .qos-cn-note {
-	margin: .5em 0 0;
-	opacity: .7;
+#qos-app .qos-cn-note {
+	opacity: .75;
 	font-size: .9em;
 }
 
 @media (max-width: 700px) {
-	#qos-svc-sect .qos-two {
+	#qos-app .qos-two {
 		grid-template-columns: minmax(0, 1fr);
 	}
 }
@@ -5428,27 +5420,25 @@ JSEOF
 	width: 42%;
 }
 
+#qos-ad .table .th:nth-child(2),
+#qos-ad .table .td:nth-child(2),
 #qos-cfg-sect .table .th:nth-child(2),
 #qos-cfg-sect .table .td:nth-child(2) {
 	text-align: center;
 }
 
+#qos-ad .table .th:nth-child(n+3),
+#qos-ad .table .td:nth-child(n+3),
 #qos-cfg-sect .table .th:nth-child(n+3),
 #qos-cfg-sect .table .td:nth-child(n+3) {
 	text-align: right;
 	white-space: nowrap;
 }
 
+/* A table in a box takes no border of its own: the box is the frame, and its title
+   bar the only shading, so the column headings are plain and quieter. */
 #qos-svc-sect .table,
 #qos-cfg-sect .table,
-#qos-ad .table {
-	border-collapse: separate;
-	border-spacing: 0;
-	border: 1px solid var(--qos-bd);
-	border-radius: var(--qos-r);
-}
-
-/* A table inside an Advanced box takes no border of its own: the box is the frame. */
 #qos-ad .table {
 	border: 0;
 	border-radius: 0;
@@ -5456,21 +5446,30 @@ JSEOF
 
 #qos-svc-sect .table .th,
 #qos-cfg-sect .table .th,
+#qos-cn .table .th,
 #qos-ad .table .th {
-	background: var(--qos-hd);
 	padding: var(--qos-pad);
+	border-top: 0;
+	background: none;
+	font-size: .92em;
+	font-weight: 600;
+	opacity: .8;
 }
 
-#qos-svc-sect .table .th:first-child,
-#qos-cfg-sect .table .th:first-child,
-#qos-ad .table .th:first-child {
-	border-top-left-radius: var(--qos-r);
+/* One row height whatever a row holds: text, a pill or a path. */
+#qos-svc-sect .table .td,
+#qos-cfg-sect .table .td,
+#qos-cn .table .td,
+#qos-ad .table .td {
+	padding: .35em .75em;
+	line-height: 1.8;
 }
 
-#qos-svc-sect .table .th:last-child,
-#qos-cfg-sect .table .th:last-child,
-#qos-ad .table .th:last-child {
-	border-top-right-radius: var(--qos-r);
+#qos-app .td .label,
+#qos-app .td code {
+	margin: 0;
+	line-height: 1.3;
+	vertical-align: middle;
 }
 
 #qos-svc-sect .table .tr:not(.cbi-section-table-titles):hover .td,
@@ -5482,28 +5481,6 @@ JSEOF
 /* Advanced descriptions step back from the headings. */
 #qos-ad .cbi-section-descr {
 	opacity: .75;
-}
-
-/* The buttons close a card. A theme pads its action bar differently above and
-   below (Bootstrap draws a filled bar with the buttons at the foot), so the bar
-   takes the same padding on both sides and a margin of the app's gap. */
-#qos-app .cbi-section > .cbi-page-actions {
-	margin-bottom: var(--qos-gap);
-	padding-top: .6em;
-	padding-bottom: .6em;
-}
-
-/* Save & Apply is the box's footer; as the tab panes share one height it stays
-   in the same place on every tab. */
-#qos-app #qos-qs-sect > .cbi-page-actions,
-#qos-app #qos-svc-btns {
-	display: flex;
-	justify-content: flex-end;
-	margin: 0;
-	padding: .6em .75em;
-	border: 0;
-	border-top: 1px solid var(--qos-ln);
-	background: var(--qos-hd);
 }
 
 /* The service buttons close the Files box. They sit outside it, as the box is
@@ -5644,8 +5621,8 @@ JSEOF
 /* The tc output takes the rest of the window: the viewport less the LuCI
    header and the tab bar, caught by min-height on a short screen. The editors
    are fitted to the window by fitEditor(); the calc() height only holds until
-   the first fit. Width is on the id so the theme's textarea width cannot win,
-   and resize: both keeps a wrong width correctable. */
+   the first fit. Width is on the id so the theme's textarea width cannot win. The
+   text fills its box, which is the only frame. */
 #qos-st-pre {
 	margin: 0;
 	padding: .75em;
@@ -5655,23 +5632,41 @@ JSEOF
 	min-height: 320px;
 	resize: vertical;
 	font-family: var(--font-mono, monospace);
-	font-size: 12px;
-	border: 1px solid var(--qos-bd);
-	border-radius: var(--qos-r);
+	font-size: 13px;
+	line-height: 1.5;
+	color: inherit;
+	background: none;
+	border: 0;
+	border-radius: 0;
 }
 
-#qos-config-ta,
-#qos-rules-ta {
+#qos-app #qos-config-ta,
+#qos-app #qos-rules-ta {
 	width: 100%;
 	box-sizing: border-box;
 	height: calc(100vh - 300px);
 	min-height: 160px;
-	resize: both;
-	padding: 6px;
-	line-height: 1.4;
+	resize: vertical;
+	display: block;
+	max-width: none;
+	margin: 0;
+	padding: .75em;
+	line-height: 1.5;
 	tab-size: 4;
 	font-family: var(--font-mono, monospace);
-	font-size: 12px;
+	font-size: 13px;
+	color: inherit;
+	background: none;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+}
+
+/* With no border of its own a focused editor shows it along the box. */
+#qos-app #qos-config-ta:focus-visible,
+#qos-app #qos-rules-ta:focus-visible {
+	outline: 2px solid var(--primary-color-high, currentColor);
+	outline-offset: -2px;
 }
 
 /* Counters. Tin colours: bulk, best effort, video and voice take the theme's
@@ -5909,14 +5904,16 @@ JSEOF
 	overflow-y: auto;
 }
 
-/* Quick settings: a line between the rows, a 33% label column in the theme's
+/* Quick settings: a line between the rows, the label column of the boxes above in the theme's
    normal weight and each hint under its control. */
 
 /* Every row is as deep as one holding an input box, checkbox rows included, and
    the box fits its rows, with no blank space under the last one. */
 #qos-app .qs-box {
 	min-width: 0;
+	margin: 0;
 	padding: 0;
+	box-shadow: none;
 }
 
 /* The theme wraps .cbi-value; a row here never wraps on a wide screen, and the
@@ -5938,7 +5935,8 @@ JSEOF
 }
 
 #qos-qs-sect .cbi-value label.cbi-value-title {
-	flex: 0 0 33%;
+	flex: 0 0 var(--qos-lab);
+	width: var(--qos-lab);
 	box-sizing: border-box;
 	padding: var(--qos-pad);
 	text-align: left;
@@ -5967,6 +5965,8 @@ JSEOF
 
 #qos-qs-sect .qs-panes > [data-tab] {
 	grid-area: 1 / 1;
+	margin: 0;
+	padding: 0;
 	height: auto;
 	max-height: none;
 	overflow: visible;
@@ -5978,7 +5978,9 @@ JSEOF
 
 #qos-qs-sect .cbi-value-description {
 	margin-top: 0;
+	font-size: .9em;
 	line-height: 1.4;
+	opacity: .75;
 }
 
 #qos-qs-sect .qs-note {
@@ -6177,7 +6179,7 @@ var STYLE='.qos-ov .label.danger{background-color:var(--error-color-high,#e8210d
 	'.qos-ov .qos-cap{font-weight:600;line-height:1.6;margin:0;padding:.45em 10px;background:var(--background-color-low,rgba(128,128,128,.06));border-bottom:1px solid var(--border-color-low,rgba(128,128,128,.2))}'+
 	'.qos-ov .qos-cap+.table .tr:first-child>.td{border-top:0}'+
 	'.qos-ov .qos-box{border:1px solid var(--border-color-medium,rgba(128,128,128,.35));border-radius:4px;overflow:hidden}'+
-	'.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td{padding-inline:10px}.qos-ov .qos-box .td:first-child{width:9em}'+
+	'.qos-ov .td .label{margin:0}.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td{padding-inline:10px}.qos-ov .qos-box .td:first-child{width:9em}'+
 	'@container fs-content (max-width:35rem){.qos-ov :where(.tr+.tr)>.td+.td{border-top:0}.qos-ov .qos-box .td:first-child{width:auto}}';
 
 function nul(){return null;}
@@ -6262,7 +6264,7 @@ return baseclass.extend({
 					kvRow(_('Shaping'),st?(n?N_(n,'%d interface','%d interfaces').format(n):E('em',{},_('none'))):unk())
 				])
 			].concat((wan.length?wan:all).map(function(i){
-				return box((i.g==='devices'?_('device %s'):_('interface %s')).format(i.k),[
+				return box((i.g==='devices'?_('Device %s'):_('Interface %s')).format(i.k),[
 					kvRow(_('State'),badge(i.e.active?'success':'danger',i.e.active?_('active'):_('inactive'))),
 					kvRow(_('Device'),E('code',{},[i.e.ifname||'-'])),
 					kvRow(_('Ingress'),dir(i.s,i.e.ingress,'down')),
