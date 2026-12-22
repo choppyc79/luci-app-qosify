@@ -3,6 +3,12 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.50 — 2026-12-22
+
+- **Live**: A new Share by tin and class box shows each class's part of the packets as a bar under its tin. Classes
+  appear with their first packet, so it grows with use.
+- **Live**: Throughput by tin has the full width of the page, with the traffic donut, queue delay and drops under it.
+
 ## v3.2.49 — 2026-12-22
 
 - **Layout**: Every section on every tab is the same box, with its title in a shaded bar and its buttons in a footer.
