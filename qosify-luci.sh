@@ -350,7 +350,7 @@ install_menu() {
 	cat > "$MENU_DIR/luci-app-qosify.json" << 'EOF' || fail "$MENU_DIR/luci-app-qosify.json"
 {
 	"admin/network/qosify": {
-		"title": "qosify",
+		"title": "QoSify",
 		"order": 90,
 		"action": {
 			"type": "view",
@@ -1742,7 +1742,7 @@ return view.extend({
 
 		var root=E('div',{'class':'cbi-map','id':'qos-app'});
 		root.appendChild(E('link',{'rel':'stylesheet','href':L.resource('view/qosify/qosify.css')+'?v=@VERSION@'}));
-		root.appendChild(E('h2',{},_('qosify')));
+		root.appendChild(E('h2',{},_('QoSify')));
 		root.appendChild(E('div',{'class':'cbi-map-descr'},_('Traffic shaping and DSCP classification via qosify')));
 
 		var names={ov:'overview',cf:'config',ru:'rules',ad:'advanced',st:'status',cn:'counters',lv:'live'};
@@ -6463,7 +6463,7 @@ function ifSect(type,name){
 function dir(s,on,k){return !on?_('no'):!s?_('yes'):_('yes')+' - '+(s['bandwidth_'+k]||s.bandwidth||_('unlimited'));}
 
 return baseclass.extend({
-	title:_('qosify'),
+	title:_('QoSify'),
 
 	load:function(){
 		var self=this;
@@ -6615,7 +6615,7 @@ install_all() {
 	restart_luci_services
 	logger -t qosify-luci "LuCI app installed v$VERSION"
 	echo "[OK] qosify LuCI app installed"
-	echo "[*] Reload LuCI. If Network > qosify is not in the menu, open LuCI in a new tab or log in again."
+	echo "[*] Reload LuCI. If Network > QoSify is not in the menu, open LuCI in a new tab or log in again."
 }
 
 uninstall_all() {
@@ -6814,7 +6814,7 @@ feed_switch() {
 	fi
 	restart_luci_services
 	echo "[*] A newer build you already have stays until this feed reaches its version."
-	echo "[*] Reload LuCI. If Network > qosify is not in the menu, open LuCI in a new tab or log in again."
+	echo "[*] Reload LuCI. If Network > QoSify is not in the menu, open LuCI in a new tab or log in again."
 }
 
 case "$1" in

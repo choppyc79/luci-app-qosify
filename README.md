@@ -4,7 +4,7 @@ A LuCI web interface for [qosify](https://github.com/openwrt/qosify) on OpenWrt 
 
 qosify sets up CAKE traffic shaping and uses an eBPF classifier to mark each packet's DSCP field,
 so voice, video, bulk and best-effort traffic land in the right CAKE tin. This app puts all of it
-on one page under **Network → qosify**: turn shaping on, set your bandwidth, edit the config and
+on one page under **Network → QoSify**: turn shaping on, set your bandwidth, edit the config and
 classification rules, and watch what qosify is doing. Every setting is a real qosify option —
 nothing is added on top.
 
@@ -12,7 +12,7 @@ Current version: **3.2.55** — see [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
-1. Install (below), then open **Network → qosify**. If LuCI was already open, use a new tab or log in
+1. Install (below), then open **Network → QoSify**. If LuCI was already open, use a new tab or log in
    again, because an open tab keeps its old menu.
 2. On **Overview**, in the quick settings, tick **QoS Enabled** and set **Upload** and
    **Download bandwidth** to a little under your measured line speed.
@@ -321,7 +321,7 @@ direction, next to a window of 1, 5 or 10 minutes and **Pause**.
 
 ## Status → Overview
 
-A **qosify** card joins LuCI's Status → Overview page with three of the Overview tab's boxes side by
+A **QoSify** card joins LuCI's Status → Overview page with three of the Overview tab's boxes side by
 side: **Service** (status, uptime, autostart, the init script), **Rules** (the active rule set, how
 many rules files are loaded, how many interfaces are shaping) and the
 `wan` interface with its state, device, and ingress and egress rate (*unlimited* with no bandwidth
