@@ -2430,12 +2430,10 @@ return view.extend({
 			written=true;
 			return self.applyService();
 		}).then(function(){
-			ui.hideModal();
 			notify(_('%s is now the active rule set.').format(name),'info');
 		}).catch(function(e){
-			ui.hideModal();
 			notify(written?_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e):_('Could not switch rule set: %s').format(e),'danger');
-		}).then(function(){return self.refreshOverview();}).finally(function(){self.unlock();});
+		}).then(function(){return self.refreshOverview();}).finally(function(){ui.hideModal();self.unlock();});
 	},
 
 	// The default file is never deleted, so deleting the only active file falls back
@@ -2463,12 +2461,10 @@ return view.extend({
 				// applyService() starts a stopped qosify, so not for a file it does not load.
 				if(on)return self.applyService();
 			}).then(function(){
-				ui.hideModal();
 				notify(_('%s deleted.').format(name),'info');
 			}).catch(function(e){
-				ui.hideModal();
 				notify(written?_('%s was deleted, but qosify could not apply it: %s').format(name,e):_('Could not delete %s: %s').format(name,e),'danger');
-			}).then(function(){return self.refreshOverview();}).finally(function(){self.unlock();});
+			}).then(function(){return self.refreshOverview();}).finally(function(){ui.hideModal();self.unlock();});
 		});
 	},
 
@@ -2557,16 +2553,14 @@ return view.extend({
 				return self.writeFiles(items.map(function(it){return [it[0],data[it[0]]];}));
 			}).then(function(warns){
 				self.staged.clear();
-				ui.hideModal();
 				notify((warns.applied?_('%s uploaded, qosify reloaded.'):_('%s uploaded.')).format(items.map(function(it){return configPath(it[0]);}).join(' & ')),'info');
 				warns.forEach(function(t){notify(t,'warning');});
 			}).catch(function(e){
-				ui.hideModal();
 				if(e.saved&&e.saved.length===items.length)self.staged.clear();
 				notify(e.saved?e.message:_('Upload failed: %s').format(e),'danger');
 			}).then(function(){
 				return self.refreshAll();
-			}).finally(function(){self.unlock();self.stagedUi();});
+			}).finally(function(){ui.hideModal();self.unlock();self.stagedUi();});
 		});
 	},
 
@@ -2668,17 +2662,15 @@ return view.extend({
 		ui.showModal(_('Restoring'),[E('p',{},_('Writing files and reloading qosify...'))]);
 		try{
 			var warns=await self.writeFiles(list);
-			ui.hideModal();
 			notify((warns.applied?_('%s restored, qosify reloaded.'):_('%s restored.')).format(paths),'info');
 			if(skipped.length)notify(_('Left out of the restore: %s').format(skipped.join(', ')),'warning');
 			warns.forEach(function(t){notify(t,'warning');});
 		}
 		catch(e){
-			ui.hideModal();
 			notify(e.saved?e.message:_('Restore failed: %s').format(e.message||e),'danger');
 		}
 		try{await self.refreshAll();}
-		finally{self.unlock();}
+		finally{ui.hideModal();self.unlock();}
 	},
 
 	freeSlots:function(){
@@ -2746,13 +2738,11 @@ return view.extend({
 			on=(activeRuleNames(index)||[]).indexOf(name)>=0;
 			return on?self.applyService():null;
 		}).then(function(){
-			ui.hideModal();
 			notify((on?_('%s uploaded, qosify reloaded.'):_('%s uploaded. It is not active yet: use Make active to load it.')).format(RULES_DIR+name),'info');
 			warns.forEach(function(t){notify(t,'warning');});
 		}).catch(function(e){
-			ui.hideModal();
 			notify(written?_('%s was saved, but qosify could not apply it: %s').format(RULES_DIR+name,e):_('Upload failed: %s').format(e),'danger');
-		}).then(function(){return self.refreshAll();}).finally(function(){self.unlock();});
+		}).then(function(){return self.refreshAll();}).finally(function(){ui.hideModal();self.unlock();});
 	},
 
 	downloadBlob:function(b,name){
