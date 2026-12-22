@@ -4751,7 +4751,7 @@ JSEOF
 	--qos-pad: .45em .75em;
 	--qos-ctl: 2.4em;
 	/* The label column of the Overview boxes and the quick settings. */
-	--qos-lab: 13em;
+	--qos-lab: 15.5em;
 }
 
 /* The service bar is the theme's own .cbi-page-actions, sized and drawn as
@@ -5940,7 +5940,7 @@ JSEOF
 }
 
 /* Quick settings: a line between the rows, the label column of the boxes above in the theme's
-   normal weight and each hint under its control. */
+   normal weight and each hint in one column at the end of its row. */
 
 /* Every row is as deep as one holding an input box, checkbox rows included, and
    the box fits its rows, with no blank space under the last one. */
@@ -5955,6 +5955,7 @@ JSEOF
    field takes what the label leaves (basis 0), not its content's width, so a
    long hint cannot push the field onto a line of its own. */
 #qos-qs-sect .cbi-value {
+	display: flex;
 	flex-wrap: nowrap;
 	justify-content: flex-start;
 	border-bottom: 0;
@@ -5980,7 +5981,7 @@ JSEOF
 
 #qos-qs-sect .cbi-value-field {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr);
+	grid-template-columns: 16em minmax(0, 1fr);
 	align-items: center;
 	gap: .3em 1.5em;
 	flex: 1 1 0;
@@ -6013,13 +6014,14 @@ JSEOF
 
 #qos-qs-sect .cbi-value-description {
 	margin-top: 0;
+	padding-top: 0;
 	font-size: .9em;
 	line-height: 1.4;
 	opacity: .75;
 }
 
 #qos-qs-sect .qs-note {
-	grid-column: 1 / -1;
+	grid-column: 2;
 }
 
 #qos-qs-sect .cbi-value-field input[type=checkbox] {
@@ -6040,30 +6042,16 @@ JSEOF
 	box-sizing: border-box;
 }
 
-/* Sized by what goes in: a byte count gets a byte-sized box, CAKE options get the row. */
-#qos-qs-sect [data-q=ovh_bytes],
-#qos-qs-sect [data-q=overhead_mpu] {
-	width: 7em;
-}
-
-#qos-qs-sect [data-q=overhead_vlan],
-#qos-qs-sect [data-q=overhead_encap] {
-	width: 9em;
-}
-
-#qos-qs-sect [data-q=name],
-#qos-qs-sect [data-q=bw_up],
-#qos-qs-sect [data-q=bw_down] {
-	width: 14em;
-}
-
-#qos-qs-sect [data-q=mode],
-#qos-qs-sect [data-q=overhead] {
-	width: 18em;
-}
-
-#qos-qs-sect [data-q$=opts] {
+/* One width for every control, so the hints line up. CAKE options are long and get the row. */
+#qos-qs-sect .cbi-value-field input[type=text],
+#qos-qs-sect .cbi-value-field input[type=number],
+#qos-qs-sect .cbi-value-field select {
 	width: 100%;
+	min-width: 0;
+}
+
+#qos-qs-sect .qs-wide .cbi-value-field {
+	grid-template-columns: minmax(0, 1fr) 20em;
 }
 
 /* The themes stack or wrap table cells on a narrow screen; the counters are short
@@ -6112,7 +6100,8 @@ JSEOF
 		padding-bottom: 0;
 	}
 
-	#qos-qs-sect .cbi-value-field {
+	#qos-qs-sect .cbi-value-field,
+	#qos-qs-sect .qs-wide .cbi-value-field {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
