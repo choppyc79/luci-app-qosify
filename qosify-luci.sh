@@ -1107,7 +1107,43 @@ function countRules(text){
 	return n;
 }
 
-// Cached entry count per rules file, keyed by name; refreshed when size or mtime change.
+// ubusd drops a client whose message passes 1 MiB, and dump has 100-120 bytes for every
+// port of a range. DYN_PORTS counts the ports added over ubus, which no file shows, and
+// RULE_INDEX is the last file list that was read, for when a later one fails.
+var DUMP_PORTS=7000,DYN_PORTS=0,DYN_PID=0,RULE_INDEX=null;
+// A restart drops the added entries, so a new pid starts their count again.
+function runSeen(r){
+	var pid=runPid(r);
+	if(pid&&pid!==DYN_PID){if(DYN_PID)DYN_PORTS=0;DYN_PID=pid;}
+	return isRunning(r);
+}
+// The dump, or null when it did not answer. A reply corrects DYN_PORTS, as a port may have
+// been added twice, removed or have expired. A dump that hangs was over the limit, from ports
+// added before this page was loaded, and is not asked for again.
+function askDump(){
+	var n=DYN_PORTS,t=performance.now();
+	return callQosifyDump().then(function(r){
+		if(DYN_PORTS===n)DYN_PORTS=(r.entries||[]).filter(function(e){return e&&e.user&&!e.file&&/_port$/.test(e.type);}).length;
+		return r;
+	},function(){
+		if(performance.now()-t>10000)DYN_PORTS=DUMP_PORTS+1;
+		return null;
+	});
+}
+function countPorts(text){
+	return text.split('\n').reduce(function(n,l){
+		var m=/^\s*(?:tcp|udp):(\w+)(?:-(\w+))?\s/.exec(l),a=m?dscpNum(m[1]):null,b=m&&m[2]?dscpNum(m[2]):a;
+		return a!==null&&b!==null&&b>=a&&b<=65535?n+b-a+1:n;
+	},0);
+}
+function dumpFits(index){
+	return ((index||RULE_INDEX||{}).files||[]).reduce(function(n,f){
+		var c=f.loaded===false?null:RULE_COUNTS.get(f.name);
+		return n+(c?c.ports:0);
+	},DYN_PORTS)<=DUMP_PORTS;
+}
+
+// Cached entry and port count per rules file, keyed by name; refreshed when size or mtime change.
 var RULE_COUNTS=new Map();
 function fillRuleCounts(index){
 	if(!index||!index.files)return Promise.resolve(index);
@@ -1115,9 +1151,10 @@ function fillRuleCounts(index){
 		var c=RULE_COUNTS.get(f.name);
 		if(c&&c.size===f.size&&c.mtime===f.mtime)return null;
 		return readConfig(f.name).then(function(file){
-			RULE_COUNTS.set(f.name,{size:f.size,mtime:f.mtime,n:countRules(configText(file.data))});
+			var text=configText(file.data);
+			RULE_COUNTS.set(f.name,{size:f.size,mtime:f.mtime,n:countRules(text),ports:countPorts(text)});
 		}).catch(function(){RULE_COUNTS.delete(f.name);});
-	})).then(function(){return index;});
+	})).then(function(){return RULE_INDEX=index;});
 }
 
 // qosify.init splits `list defaults` on whitespace before it expands globs, so a
@@ -2395,6 +2432,7 @@ return view.extend({
 		self.lock();
 		return callQosifyAdd.apply(null,[($('qdy-prio').checked?'+':'')+c,t?+t:undefined].concat(dynArgs(k,v))).then(function(){
 			$('qdy-val').value='';
+			if(/_port$/.test(k))DYN_PORTS+=countPorts('udp:'+v+' ');
 			notify(_('Entry added.'),'info');
 		},function(e){notify(_('Add failed: %s').format(e),'danger');}).finally(function(){self.unlock();return self.refreshDyn(true);});
 	},
@@ -2414,9 +2452,9 @@ return view.extend({
 		// A forced refresh (after an add or remove) waits for the one in flight and
 		// then runs again, so it never reads a dump taken before the change.
 		if(self._dy)return self._dy.then(function(){return self.refreshDyn(true);});
-		self._dy=callServiceList('qosify').then(isRunning,function(){return null;}).then(function(run){
-			if(!run)return [run,null];
-			return callQosifyDump().then(function(r){return [run,r];},function(){return [run,null];});
+		self._dy=callServiceList('qosify').then(runSeen,function(){return null;}).then(function(run){
+			if(!run||!dumpFits(self.ruleFiles))return [run,null];
+			return askDump().then(function(r){return [run,r];});
 		}).then(function(d){self.fillDyn(box,d[0],d[1]);}).finally(function(){self._dy=null;});
 		return self._dy;
 	},
@@ -2427,7 +2465,8 @@ return view.extend({
 		var self=this,cols=[[_('type'),14],[_('match'),38],['dscp',14],[_('timeout'),14,1],['',10,1]],rows,sig;
 		if(!run||!r){
 			box.qosSig=null;
-			dom.content(box,emP(run==null?_('rpcd is not answering for qosify, so the service state is unknown.'):!run?_('qosify is not running. Start from the Overview tab.'):_('dump did not answer.')));
+			dom.content(box,emP(run==null?_('rpcd is not answering for qosify, so the service state is unknown.'):!run?_('qosify is not running. Start from the Overview tab.'):
+				!dumpFits(self.ruleFiles)?_('Not listed: the rules cover too many ports for dump to answer.'):_('dump did not answer.')));
 			return;
 		}
 		rows=(r.entries||[]).filter(function(e){return e&&e.user&&DYN_ARG[e.type];}).slice(0,MAP_ROWS+1);
@@ -3019,7 +3058,8 @@ return view.extend({
 	// rather than a quiet period: 25.12 and 24.10 (1501e09) have none, so dump is
 	// not called and DNS Entries stays hidden, and it shows by itself on any build
 	// that gains the table. fillMap() skips the rebuild while its signature is
-	// unchanged, so the one-entry-per-port dump costs a compare, not a redraw.
+	// unchanged, so the one-entry-per-port dump costs a compare, not a redraw. Past
+	// DUMP_PORTS dump is not called, and the dns table lists the rules with traffic.
 	refreshCounters:function(){
 		var self=this;
 		if(self.currentTab!=='cn'||self._cn)return Promise.resolve();
@@ -3028,16 +3068,19 @@ return view.extend({
 			callServiceList('qosify').catch(function(){return null;}),
 			callQosifyStats().catch(function(){return null;})
 		]).then(function(d){
-			var ctx={running:d[0]?isRunning(d[0]):null,stats:d[1]};
+			var ctx={running:d[0]?runSeen(d[0]):null,stats:d[1]};
 			self._cnStats=ctx.running?ctx.stats:null;
 			if(ctx.stats)self._cnDns=ctx.stats.dns!=null;
 			nqbSeen(ctx.stats);
 			self.fillCounters(ctx);
-			return Promise.all([self._cnDns?callQosifyDump().catch(function(){return null;}):null,ctx.running,
+			return Promise.all([self._cnDns&&dumpFits(self.ruleFiles)?askDump():null,ctx.running,
 				ctx.running&&!self.readonly?L.resolveDefault(fs.exec('/usr/sbin/qosify-status',[]),null):null]);
 		}).then(function(r){
+			var dns=self._cnStats&&self._cnStats.dns;
+			if(!r[0]&&dns&&!dumpFits(self.ruleFiles))
+				r[0]={entries:Object.keys(dns).map(function(k){return {type:'dns',addr:k,dscp:dns[k].dscp};})};
 			self.fillTins(r[1],r[2]);
-			self.fillMap(r[0],self._cnStats&&self._cnStats.dns,r[1]);
+			self.fillMap(r[0],dns,r[1]);
 		}).finally(function(){self._cn=false;});
 	},
 
@@ -3474,7 +3517,7 @@ return view.extend({
 		if(!rows.length){
 			this._mapSig=this._mapCells=null;
 			if(lg)lg.textContent=_('DNS Entries');
-			t=_('No DNS entries.');
+			t=dumpFits(this.ruleFiles)?_('No DNS entries.'):_('No DNS traffic yet.');
 			if(box.textContent!==t)dom.content(box,emP(t));
 			return;
 		}
