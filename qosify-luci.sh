@@ -3657,14 +3657,14 @@ return view.extend({
 		}).then(function(msg){
 			notify(msg.text,msg.kind);
 			// After the refresh, which looks up the queues of the device now configured.
-			return self.refreshAll().then(function(){
+			return self.refreshAll('qs').then(function(){
 				self.lintAll().forEach(function(t){notify(t,'warning');});
 			}).finally(busyDone);
 		}).catch(function(e){
 			busyDone();
 			if(written){
 				notify(_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e),'danger');
-				return self.refreshAll();
+				return self.refreshAll('qs');
 			}
 			notify(_('Save failed: %s').format(e),'danger');
 		}).finally(function(){self.unlock();});
@@ -3750,12 +3750,12 @@ return view.extend({
 					return reloadUci();
 				}).then(function(){
 					notify(stopped?_('Config cleared, qosify stopped.'):_('Config cleared.'),'info');
-					return self.refreshAll().finally(busyDone);
+					return self.refreshAll('cfg').finally(busyDone);
 				}).catch(function(e){
 					busyDone();
 					if(written){
 						notify(_('%s was cleared, but the page could not be refreshed: %s').format(UCI_PATH,e),'warning');
-						return self.refreshAll();
+						return self.refreshAll('cfg');
 					}
 					notify((stopped?_('qosify was stopped, but the config was not cleared: %s'):_('Save failed: %s')).format(e),'danger');
 					return self.refreshOverview();
@@ -3784,7 +3784,7 @@ return view.extend({
 			ta.dataset.orig=data;
 			notify(msg.text,msg.kind);
 			// After the refresh, which looks up the queues of the device now configured.
-			return self.refreshAll().then(function(){
+			return self.refreshAll('cfg').then(function(){
 				self.lintAll().forEach(function(t){notify(t,'warning');});
 			}).finally(busyDone);
 		}).catch(function(e){
@@ -3792,7 +3792,7 @@ return view.extend({
 			if(written){
 				ta.dataset.orig=data;
 				notify(_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e),'danger');
-				return self.refreshAll();
+				return self.refreshAll('cfg');
 			}
 			notify(_('Save failed: %s').format(e),'danger');
 		}).finally(function(){self.unlock();});
@@ -4293,8 +4293,13 @@ return view.extend({
 	},
 
 	// Refresh saved files while keeping unsaved editor changes.
-	refreshAll:function(){
+	refreshAll:function(which){
 		var self=this;
+		// The form is rebuilt from the saved config, so say so when it held unsaved input.
+		if(which!=='qs'&&[].some.call(document.querySelectorAll('#qos-qs-sect [data-q]'),function(e){
+			if(e.options)return e.selectedIndex!==Math.max(0,[].findIndex.call(e.options,function(o){return o.defaultSelected;}));
+			return e.type==='checkbox'?e.checked!==e.defaultChecked:e.value!==e.defaultValue;
+		}))notify(_('Unsaved quick settings were replaced with the saved config.'),'warning');
 		return self.refreshOverviewFull().then(function(){
 			self.refreshClasses();
 			return Promise.all([
