@@ -278,6 +278,8 @@ config_foreach collect_interface interface
 config_foreach collect_device device
 
 if [ "$1" = wait ]; then
+	# apk can remove tc right after qosify; an open fd keeps it runnable.
+	tc="$(command -v tc)" && exec 8<"$tc" && tc() { /proc/self/fd/8 "$@"; }
 	n=30
 	while pidof qosify >/dev/null; do
 		[ "$n" -gt 0 ] || exit 0
