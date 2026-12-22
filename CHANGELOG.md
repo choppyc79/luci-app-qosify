@@ -3,6 +3,14 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.48 — 2026-12-22
+
+- **Counters**: Plain tables in boxes, without donuts and bars, under a strip with the total traffic, packets, DNS
+  cache hit rate and map entries. Tins sit beside classes and now show CAKE's average delay. On a phone they stay tables.
+- **Counters**: DNS Entries is at the bottom and shows the top 5. Show all opens the full list in a box that scrolls.
+- **Live**: New look with a large throughput graph per tin, a donut of the traffic per tin, queue delay, drops, DNS
+  cache hit rate and packets per class, for download or upload over 1, 5 or 10 minutes. It pauses in the background.
+
 ## v3.2.47 — 2026-12-22
 
 - **Overview**: Every box has its title in a shaded bar inside the frame. Quick settings and its Save & Apply are one
