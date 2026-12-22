@@ -511,6 +511,8 @@ function configuredRules(config) {
 					const resolved = realpath(path);
 					if (substr(resolved ?? '', 0, length(rulesDir) + 1) == rulesDir + '/')
 						paths[resolved] = true;
+					else if (resolved)
+						paths.other = true;
 				}
 			}
 		}
@@ -523,6 +525,7 @@ function listFiles() {
 	if (!safeDirectory('/etc') || !safeDirectory(configDir))
 		exit(UBUS_STATUS_PERMISSION_DENIED);
 	const config = lstat(configDir + '/qosify');
+	const configured = configuredRules(config);
 	let files = [];
 	if (lstat(rulesDir)) {
 		if (!safeDirectory(rulesDir))
@@ -530,7 +533,6 @@ function listFiles() {
 		const names = lsdir(rulesDir);
 		if (names == null)
 			exit(UBUS_STATUS_UNKNOWN_ERROR);
-		const configured = configuredRules(config);
 		for (let name in names) {
 			if (!ruleName(name))
 				continue;
@@ -542,7 +544,7 @@ function listFiles() {
 					loaded: configured == null ? null : !!configured[rulesDir + '/' + name] });
 		}
 	}
-	return { config: regular(config) ? metadata(config) : null, files };
+	return { config: regular(config) ? metadata(config) : null, files, other: !!configured?.other };
 }
 
 function readConfig(request) {
@@ -1939,7 +1941,7 @@ return view.extend({
 	ruleSetNode:function(ctx){
 		var a=activeRuleNames(ctx.files);
 		if(a==null)return badge('warning',_('Unknown'));
-		if(!a.length)return E('em',{},_('none'));
+		if(!a.length)return E('em',{},ctx.files.other?_('files outside /etc/qosify'):_('none'));
 		return E('span',{},a.map(function(x,i){return [i?', ':'',E('code',{},[x])];}).reduce(function(m,x){return m.concat(x);},[]));
 	},
 
