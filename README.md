@@ -45,8 +45,8 @@ openwrt/luci. Replace `stable` with `testing` for the `dev` build. The `stable` 
 once `dev` has been merged into `main`.
 The feed page, <https://choppyc79.github.io/luci-app-qosify/>, lists the same commands.
 
-On 25.12 and snapshots (apk). The official feed carries a `luci-app-qosify` with a higher version
-number, so this feed is added with a tag and the package is installed from that tag:
+On 25.12 and snapshots (apk). The official snapshot feed carries a `luci-app-qosify` with a higher
+version number, so this feed is added with a tag and the package is installed from that tag:
 
 ```
 wget -O /etc/apk/keys/qosify-feed-apk.pem https://choppyc79.github.io/luci-app-qosify/keys/qosify-feed-apk.pem
