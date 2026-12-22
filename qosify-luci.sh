@@ -3756,7 +3756,7 @@ return view.extend({
 
 	refreshRuleFiles:function(){
 		var self=this;
-		return listConfigs().then(function(index){return self.updateRuleFiles(index);},
+		return listConfigs().then(fillRuleCounts).then(function(index){return self.updateRuleFiles(index);},
 			function(){return self.updateRuleFiles(null);});
 	},
 
