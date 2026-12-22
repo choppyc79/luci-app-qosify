@@ -240,7 +240,7 @@ take that place.
   longest delay kept. A direction on `cake_mq` is missing: its tin counters are per queue and
   `qosify-status` prints only the total.
 - **Traffic by Class** — what qosify classified, a row per class with traffic, busiest first, with
-  its codepoint and a total. Past eight rows the list scrolls in its box, as in Traffic by DSCP.
+  its codepoint and a total. Past ten rows the list scrolls in its box, as in Traffic by DSCP.
   qosify counts a class before flow detection moves some of its flows to `dscp_prio` or
   `dscp_bulk`, so such a class is counted in full here; Traffic by DSCP shows where those flows
   leave. qosify's `tcp_default`/`udp_default` count as classes unless the default names

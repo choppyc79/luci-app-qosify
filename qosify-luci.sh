@@ -773,7 +773,7 @@ var ENCAP=['atm','noatm','ptm'];
 var MODES=['diffserv3','diffserv4','diffserv8','besteffort','precedence'];
 var MAP_ROWS=200;
 // DNS Entries on Counters shows this many rows until Show all is pressed.
-var CN_ROWS=8;
+var CN_ROWS=10;
 var MAP_TOP=5;
 // codepoints[] in map.c.
 var DSCP_VAL={CS0:0,DF:0,LE:1,CS1:8,AF11:10,AF12:12,AF13:14,CS2:16,AF21:18,AF22:20,
@@ -1873,9 +1873,9 @@ return view.extend({
 		for(k in cls)if(cls[k]&&cls[k].packets!=null){rows.push([k,Number(cls[k].packets)||0]);total+=Number(cls[k].packets)||0;}
 		rows.sort(function(a,b){return b[1]-a[1]||(a[0]<b[0]?-1:1);});
 		if(st&&st.dns_cache)note=E('p',{'class':'qos-cn-note'},_('DNS cache: %d hits, %d misses').format(st.dns_cache.hits||0,st.dns_cache.misses||0));
-		return E('div',{'class':'cbi-section qos-frame qos-cnt'},[E('h3',{},_('Counters')),
+		return E('div',{'class':'cbi-section qos-frame qos-cnt'},[E('h3',{},[_('Counters'),' ',E('small',{},_('packets by class'))]),
 			gridTable([_('Class'),_('Packets'),_('Share')],rows.slice(0,4).map(function(r){
-				return [[r[0]],r[1].toLocaleString(),total?Math.round(r[1]*100/total)+'%':'-'];
+				return [[r[0]],r[1].toLocaleString(),total?fmtShare(r[1]*100/total):'-'];
 			}),st?_('No counters yet'):ctx.running===false?_('qosify is not running'):_('get_stats did not answer'))].concat(note?[note]:[]));
 	},
 
@@ -5031,7 +5031,18 @@ JSEOF
 	border-top: 1px solid var(--qos-ln);
 }
 
-#qos-svc-sect .qos-cnt .table .th:nth-child(n+2),
+/* The title says what the figures are, so the headings only add a second bar. */
+#qos-svc-sect .qos-cnt .table .cbi-section-table-titles {
+	display: none;
+}
+
+#qos-app .qos-cnt > h3 > small {
+	color: inherit;
+	font-size: .85em;
+	font-weight: normal;
+	opacity: .75;
+}
+
 #qos-svc-sect .qos-cnt .table .td:nth-child(n+2) {
 	text-align: right;
 	font-variant-numeric: tabular-nums;
@@ -5792,7 +5803,7 @@ JSEOF
 
 /* A long class list scrolls inside its box, with the headings and the total in view. */
 #qos-cn .qos-cn-scroll {
-	max-height: 26em;
+	max-height: 31em;
 	overflow-y: auto;
 }
 
@@ -6063,12 +6074,11 @@ JSEOF
 		width: 100%;
 	}
 
-	#qos-svc-sect .qos-cnt .table .tr,
+	#qos-svc-sect .qos-cnt .cbi-section-table-row,
 	#qos-cn .table .tr {
 		display: table-row;
 	}
 
-	#qos-svc-sect .qos-cnt .table .th,
 	#qos-svc-sect .qos-cnt .table .td,
 	#qos-cn .table .th,
 	#qos-cn .table .td {
