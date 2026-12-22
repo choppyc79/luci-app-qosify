@@ -850,7 +850,7 @@ var OPT_DESC={
 };
 // Quick Add grids hold at most this many options per table.
 var QA_COLS=7;
-// tc get_rate64() units; a bare number is bytes per second. Not CAKE's unlimited:
+// tc get_rate64() units; a bare number is bits per second. Not CAKE's unlimited:
 // qosify sends a set value as "bandwidth <value>", which get_rate64() refuses for
 // a word, so the qdisc is not created. An empty bandwidth is what runs unlimited.
 var RATE=/^\d+(\.\d+)?((k|m|g|t)?(bit|bps)|(ki|mi|gi|ti)(bit|bps))?$/i;
