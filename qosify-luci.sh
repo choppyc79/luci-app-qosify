@@ -3783,7 +3783,7 @@ return view.extend({
 			controls.select.disabled=!names.length;
 		}
 		var files=$('qos-ad-files');
-		if(files)dom.content(files,self.fileTable(index));
+		if(files){dom.content(files,self.fileTable(index));self.stagedUi();}
 		// A replaced file loses its draft, so the editor reads it again.
 		if(self.ruleName&&(self.ruleName!==previous||!self.ruleDrafts.has(self.ruleName)))return self.loadRule(self.ruleName);
 		self.renderRuleEditor(self.ruleName!==previous);
