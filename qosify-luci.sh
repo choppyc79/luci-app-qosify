@@ -495,7 +495,8 @@ function metadata(s) {
 function configuredRules(config) {
 	if (!regular(config))
 		return null;
-	const uci = cursor(configDir, '/var/empty');
+	// No such delta directory, so only the saved config is read. /var is world-writable.
+	const uci = cursor(configDir, configDir + '/.no-delta');
 	let paths = {};
 	// config_get and the unquoted expansion in qosify.init split on shell
 	// whitespace before expanding globs. Read the saved UCI configuration.
