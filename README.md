@@ -260,6 +260,20 @@ last reload time is that of the last start or Reload Rules, not the start of the
 counters** starts them all together. CAKE counts each direction since its qdisc was created. While
 qosify is stopped the tab is cleared rather than showing stale numbers.
 
+### Live
+
+Graphs that fill in while the tab is open. Nothing is stored on the router, they start empty each
+time, and nothing is read while the page is in the background. **Download** and **Upload** pick the
+direction, next to a window of 1, 5 or 10 minutes and **Pause**.
+
+- **Throughput by tin** and **Traffic by tin** — each CAKE tin's rate over time, with a readout
+  under the pointer, and its part of the traffic in the window.
+- **Queue delay** and **Drops** — CAKE's average delay per tin now, and the drops in the window.
+- **DNS cache** — the hit rate since the counters began and its course over the window (snapshots
+  only).
+- **Packets per class** — the six busiest classes. Classes in one tin share its colour, so the
+  second is dashed.
+
 ### Advanced
 
 - **Config and rules files** — one table with `/etc/config/qosify` and every `/etc/qosify/*.conf`
@@ -305,7 +319,7 @@ card's **Hide**, and is not shown to a user without this app's ACL or when qosif
 ## Good to know
 
 **Read-only users** get a read-only page: editors, Quick Add and service buttons are disabled.
-Downloads and Counters still work, apart from Traffic by CAKE Tin. **Reset counters** is disabled
+Downloads, Counters and Live still work, apart from what CAKE counts per tin. **Reset counters** is disabled
 for them, but rpcd cannot limit `get_stats` by argument, so a read-only session can still zero
 qosify's counters with a direct ubus call.
 
