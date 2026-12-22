@@ -2093,7 +2093,7 @@ return view.extend({
 		return sect(path,[
 			ta,
 			E('div',{'class':'cbi-page-actions'},[
-				E('button',{'class':'cbi-button cbi-button-reset','click':clear},_('Clear')),' ',
+				E('button',{'class':'cbi-button','click':clear},_('Clear')),' ',
 				E('button',{'class':'cbi-button cbi-button-apply','click':save},_('Save & Apply'))
 			])
 		],attrs);
