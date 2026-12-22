@@ -3,6 +3,17 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.49 — 2026-12-22
+
+- **Layout**: Every section on every tab is the same box, with its title in a shaded bar and its buttons in a footer.
+  Rows, labels, table headings, hints and pills have one size and spacing. The Status page card matches.
+- **Counters**: Download and Upload are two boxes side by side with a total each, then classes beside codepoints. A
+  list of more than eight rows, as with many classes, scrolls in its box and keeps its headings and total in view.
+- **Counters**: On 24.10 and 25.12, where qosify counts no bytes, the figures on top show the downloaded and uploaded
+  totals from CAKE. Measure and Reset counters are at the top.
+- **Advanced**: Maintenance and Defaults sit side by side.
+- **Material**: Tables line up with their headings, and there is space under the tab bar.
+
 ## v3.2.48 — 2026-12-22
 
 - **Counters**: Plain tables in boxes, without donuts and bars, under a strip with the total traffic, packets, DNS
