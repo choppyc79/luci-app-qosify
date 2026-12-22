@@ -2042,7 +2042,7 @@ return view.extend({
 	// The click reads _auto, so a tick that changes the state changes the action.
 	autoButton:function(ctx,el){
 		this._auto=ctx.enabled;
-		el.disabled=this.readonly||ctx.enabled==null;
+		el.disabled=this.readonly||ctx.enabled==null||!ctx.hasInit;
 		if(ctx.enabled==null){
 			el.className='cbi-button';
 			el.title=_('Autostart state unknown — rpcd did not answer');
