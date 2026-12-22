@@ -3771,7 +3771,8 @@ return view.extend({
 		self.ruleFiles=index;
 		var names=index?index.files.map(function(f){return f.name;}):[];
 		var previous=self.ruleName;
-		if(names.indexOf(previous)<0){
+		// A failed list keeps the file: the editor is read-only until the list is back.
+		if(index&&names.indexOf(previous)<0){
 			// Open on the active rule set; with several loaded, the first of them.
 			var act=activeRuleNames(index);
 			self.ruleName=act&&act.length?act[0]:names.indexOf(DEFAULT_RULES)>=0?DEFAULT_RULES:(names[0]||'');
