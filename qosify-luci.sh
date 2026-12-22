@@ -3716,7 +3716,7 @@ return view.extend({
 				}).then(function(){
 					ta.dataset.orig='';
 					notify(stopped?_('Config cleared, qosify stopped.'):_('Config cleared.'),'info');
-					return self.refreshAll('cfg');
+					return self.refreshAll();
 				}).catch(function(e){
 					notify(_('Save failed: %s').format(e),'danger');
 				}).finally(function(){self.unlock();});
@@ -3745,13 +3745,13 @@ return view.extend({
 			ui.hideModal();
 			notify(msg.text,msg.kind);
 			self.lintAll().forEach(function(t){notify(t,'warning');});
-			return self.refreshAll('cfg');
+			return self.refreshAll();
 		}).catch(function(e){
 			ui.hideModal();
 			if(written){
 				ta.dataset.orig=data;
 				notify(_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e),'danger');
-				return self.refreshAll('cfg');
+				return self.refreshAll();
 			}
 			notify(_('Save failed: %s').format(e),'danger');
 		}).finally(function(){self.unlock();});
@@ -4249,18 +4249,18 @@ return view.extend({
 	},
 
 	// Refresh saved files while keeping unsaved editor changes.
-	refreshAll:function(which){
+	refreshAll:function(){
 		var self=this;
 		return self.refreshOverviewFull().then(function(){
 			self.refreshClasses();
 			return Promise.all([
-				self.reloadEditor('qos-config-ta',UCI_PATH,which==='cfg'),
+				self.reloadEditor('qos-config-ta',UCI_PATH),
 				self.ruleName?self.loadRule(self.ruleName):null
 			]);
 		});
 	},
 
-	reloadEditor:function(id,path,force){
+	reloadEditor:function(id,path){
 		var el=$(id);
 		if(!el)return Promise.resolve();
 		return Promise.all([
@@ -4270,8 +4270,10 @@ return view.extend({
 			var disk=r[0];
 			if(disk==null)return;
 			var dirty=(el.dataset.orig!=null&&el.value!==el.dataset.orig);
-			if(dirty&&!force&&el.value!==disk){
-				notify(_('%s changed on disk — your unsaved edits are still in the editor.').format(path),'warning');
+			if(dirty&&el.value!==disk){
+				// The file still holds the text last loaded or saved: only the editor moved on.
+				if(disk===el.dataset.orig)stampFile(el,r[1]);
+				else notify(_('%s changed on disk — your unsaved edits are still in the editor.').format(path),'warning');
 				return;
 			}
 			el.value=disk;
