@@ -4712,6 +4712,11 @@ JSEOF
 	margin: 0;
 }
 
+/* Each box is framed like the Files table; its first row draws no line of its own. */
+#qos-svc-sect .qos-svc-tbl .tr:first-child .td {
+	border-top: 0;
+}
+
 #qos-svc-sect .qos-cnt .table .th:nth-child(n+2),
 #qos-svc-sect .qos-cnt .table .td:nth-child(n+2) {
 	text-align: right;
@@ -4747,6 +4752,7 @@ JSEOF
 	white-space: nowrap;
 }
 
+#qos-svc-sect .table,
 #qos-cfg-sect .table,
 #qos-ad .table {
 	border-collapse: separate;
@@ -4761,22 +4767,26 @@ JSEOF
 	border-radius: 0;
 }
 
+#qos-svc-sect .table .th,
 #qos-cfg-sect .table .th,
 #qos-ad .table .th {
 	background: var(--qos-hd);
 	padding: var(--qos-pad);
 }
 
+#qos-svc-sect .table .th:first-child,
 #qos-cfg-sect .table .th:first-child,
 #qos-ad .table .th:first-child {
 	border-top-left-radius: var(--qos-r);
 }
 
+#qos-svc-sect .table .th:last-child,
 #qos-cfg-sect .table .th:last-child,
 #qos-ad .table .th:last-child {
 	border-top-right-radius: var(--qos-r);
 }
 
+#qos-svc-sect .table .tr:not(.cbi-section-table-titles):hover .td,
 #qos-cfg-sect .table .tr:not(.cbi-section-table-titles):hover .td,
 #qos-ad .table .tr:not(.cbi-section-table-titles):hover .td {
 	background: var(--qos-hd);
@@ -4798,12 +4808,21 @@ JSEOF
 
 /* Save & Apply is a slim footer under a rule, as the tab panes share one height
    it stays in the same place on every tab. */
-#qos-qs-sect > .cbi-page-actions {
+#qos-app #qos-qs-sect > .cbi-page-actions {
 	display: flex;
 	justify-content: flex-end;
-	margin: var(--qos-gap) 0 0;
-	padding: var(--qos-gap) 0 0;
-	border-top: 1px solid var(--qos-ln);
+	margin: 0 0 var(--qos-gap);
+	padding: var(--qos-gap) .75em;
+	border: 1px solid var(--qos-bd);
+	border-radius: 0 0 var(--qos-r) var(--qos-r);
+	background: var(--qos-hd);
+}
+
+/* The panes hang from the tab bar's line and the footer closes the box. */
+#qos-qs-sect .qs-panes {
+	border: 1px solid var(--qos-bd);
+	border-top: 0;
+	border-bottom: 0;
 }
 
 /* Reference panels inside a section. */
