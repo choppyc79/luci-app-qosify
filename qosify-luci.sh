@@ -5077,7 +5077,7 @@ var STYLE='.qos-ov .label.danger{background-color:var(--error-color-high,#e8210d
 	'.qos-ov .qos-box{border:1px solid var(--border-color-medium,rgba(128,128,128,.35));border-radius:4px}'+
 	'.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td:first-child{width:10em}'+
 	'.qos-ov .qos-wan{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:.75em 1.5em;padding:.6em .75em;margin-top:.75em}'+
-	'.qos-ov .qos-wan span{display:block;opacity:.7;font-size:.9em;margin-bottom:.2em}';
+	'.qos-ov .qos-wan>div>span{display:block;opacity:.7;font-size:.9em;margin-bottom:.2em}';
 
 function nul(){return null;}
 function tx(v){return typeof v==='string'?[v]:v;}
