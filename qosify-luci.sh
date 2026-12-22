@@ -5387,7 +5387,7 @@ JSEOF
 #qos-lv .qos-lv-cur i {
 	box-sizing: border-box;
 	border: 2px solid;
-	background: var(--background-color-high, #fff);
+	background: var(--background-color-high, var(--qos-f-bg));
 }
 
 #qos-lv .qos-lv-tip {
@@ -5399,7 +5399,7 @@ JSEOF
 	font-size: .85em;
 	line-height: 1.6;
 	white-space: nowrap;
-	background: var(--background-color-high, #fff);
+	background: var(--background-color-high, var(--qos-f-bg));
 	border: 1px solid var(--qos-bd);
 	border-radius: var(--qos-r);
 	pointer-events: none;
@@ -5548,7 +5548,7 @@ JSEOF
 	z-index: 1;
 	top: 0;
 	border-top: 0;
-	background: var(--background-color-high, #fff);
+	background: var(--background-color-high, var(--qos-f-bg));
 }
 
 #qos-lv .qos-lv-list > .qos-lv-tin {
@@ -5920,7 +5920,7 @@ JSEOF
 	--qos-f-green: #4daf4a; --qos-f-purple: #984ea3; --qos-f-orange: #ff7f00;
 	--qos-f-cyan: #17becf; --qos-f-forest: #1b7837; --qos-f-pine: #0f4d24;
 	--qos-f-grey: #5c5c5c; --qos-f-brown: #a65628; --qos-f-pink: #f781bf;
-	--qos-f-none: rgba(128, 128, 128, .45);
+	--qos-f-none: rgba(128, 128, 128, .45); --qos-f-bg: #fff;
 }
 
 :root[data-darkmode="true"] #qos-app {
@@ -5928,7 +5928,7 @@ JSEOF
 	--qos-f-green: #66bb6a; --qos-f-purple: #b085c0; --qos-f-orange: #ffa24d;
 	--qos-f-cyan: #4dd0e1; --qos-f-forest: #43a047; --qos-f-pine: #2e7d4f;
 	--qos-f-grey: #9e9e9e; --qos-f-brown: #c08050; --qos-f-pink: #f4a6cf;
-	--qos-f-none: rgba(160, 160, 160, .45);
+	--qos-f-none: rgba(160, 160, 160, .45); --qos-f-bg: #1b1b1b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -5937,7 +5937,7 @@ JSEOF
 		--qos-f-green: #66bb6a; --qos-f-purple: #b085c0; --qos-f-orange: #ffa24d;
 		--qos-f-cyan: #4dd0e1; --qos-f-forest: #43a047; --qos-f-pine: #2e7d4f;
 		--qos-f-grey: #9e9e9e; --qos-f-brown: #c08050; --qos-f-pink: #f4a6cf;
-		--qos-f-none: rgba(160, 160, 160, .45);
+		--qos-f-none: rgba(160, 160, 160, .45); --qos-f-bg: #1b1b1b;
 	}
 }
 
@@ -6024,7 +6024,7 @@ JSEOF
 #qos-cn .qos-cn-scroll .qt .td {
 	position: sticky;
 	z-index: 1;
-	background: var(--background-color-high, #fff);
+	background: var(--background-color-high, var(--qos-f-bg));
 }
 
 #qos-cn .qos-cn-scroll .th {
