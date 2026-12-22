@@ -1802,7 +1802,8 @@ return view.extend({
 		var w=(sn&&uci.get('qosify',sn.id))||{};
 		// Save writes to the section shown here, whatever the config holds by then.
 		// Blank when the file is there but did not load: a save would clear the options in it.
-		self._qs={sn:sn,bw:w.bandwidth,blank:!uci.state.values.qosify&&(!ctx.files||!!ctx.files.config)};
+		self._qs={sn:sn,bw:w.bandwidth,blank:!uci.state.values.qosify&&(!ctx.files||!!ctx.files.config),dataset:{orig:'1'}};
+		stampFile(self._qs,ctx.cfgStat);
 		var enChecked=(w['.name']!=null&&!uciBool(w.disabled,false));
 		function chk(name,val){return E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'q-'+name,'data-q':name,'checked':val?'checked':null});}
 		function txt(name,val,ph){return E('input',{'type':'text','class':'cbi-input-text','id':'q-'+name,'data-q':name,'value':val||'','placeholder':ph||''});}
@@ -3617,6 +3618,17 @@ return view.extend({
 			kv.name=nm||null;
 		}
 
+		// Shown before the check as well, so the form cannot be edited or saved twice meanwhile.
+		busyModal(_('Saving'),[E('p',{},_('Saving settings and applying...'))]);
+		return self.confirmFresh(self._qs,UCI_PATH,
+			_('%s has changed since this page was loaded. Saving now sets every quick setting back to what the form shows.').format(UCI_PATH)).then(function(go){
+			if(!go)return busyDone();
+			return self.writeQuick(sn,kv);
+		});
+	},
+
+	writeQuick:function(sn,kv){
+		var self=this;
 		self.lock();
 		busyModal(_('Saving'),[E('p',{},_('Saving settings and applying...'))]);
 		var written=false;
@@ -3652,7 +3664,7 @@ return view.extend({
 		}).finally(function(){self.unlock();});
 	},
 
-	confirmFresh:function(el,path){
+	confirmFresh:function(el,path,text){
 		return listConfigs().then(function(r){return r.config;}).then(function(st){
 			// A failed read leaves the editor empty although the file is not; saving would replace it.
 			if(st&&st.size>0&&!(el.dataset.orig||'').length){
@@ -3661,7 +3673,7 @@ return view.extend({
 			}
 			if(!fileMoved(el,st))return true;
 			return confirmDialog(_('File changed on disk'),
-				_('%s has changed since this editor was loaded. Saving now discards those changes.').format(path),
+				text||_('%s has changed since this editor was loaded. Saving now discards those changes.').format(path),
 				_('Overwrite'),true);
 		},function(e){
 			// LuCI has already opened its login prompt.
@@ -4003,7 +4015,8 @@ return view.extend({
 		uci.unload('qosify');
 		await uci.load('qosify');
 		// The page changed the file itself, so the next config save must not warn about it.
-		await this.reloadEditor('qos-config-ta',UCI_PATH);
+		// The form still shows the older file when that had changed before this write.
+		await this.reloadEditor('qos-config-ta',UCI_PATH,this._qs&&fileMoved(this._qs,cur));
 	},
 
 	clearCfg:function(){
@@ -4278,14 +4291,14 @@ return view.extend({
 		return self.refreshOverviewFull().then(function(){
 			self.refreshClasses();
 			return Promise.all([
-				self.reloadEditor('qos-config-ta',UCI_PATH),
+				self.reloadEditor('qos-config-ta',UCI_PATH,true),
 				self.ruleName?self.loadRule(self.ruleName):null
 			]);
 		});
 	},
 
-	reloadEditor:function(id,path){
-		var el=$(id);
+	reloadEditor:function(id,path,stale){
+		var self=this,el=$(id);
 		if(!el)return Promise.resolve();
 		return Promise.all([
 			L.resolveDefault(readConfigText('qosify'),null),
@@ -4293,6 +4306,8 @@ return view.extend({
 		]).then(function(r){
 			var disk=r[0];
 			if(disk==null)return;
+			// The app's own write is no reason to ask before a quick settings save.
+			if(self._qs&&!stale)stampFile(self._qs,r[1]);
 			var dirty=(el.dataset.orig!=null&&el.value!==el.dataset.orig);
 			if(dirty&&el.value!==disk){
 				// The file still holds the text last loaded or saved: only the editor moved on.
