@@ -3346,17 +3346,17 @@ return view.extend({
 	},
 
 	// A line per row against a round maximum, with the time under it, the current
-	// figure at each line's end and a readout under the pointer. The curve is
+	// figure beside each name in the title and a readout under the pointer. The curve is
 	// monotone between samples, so it never passes a value that was not measured.
 	liveChart:function(id,ser,vis,t1,fmt,unit){
-		var lv=this._lv,b=$('qos-lv-'+id+'-b'),W=1000,H=100,w=lv.win*1000,gap=id==='pk'?9:7,
+		var lv=this._lv,b=$('qos-lv-'+id+'-b'),W=1000,H=100,w=lv.win*1000,
 			vals=ser.map(function(s){return vis.map(function(x){return Math.max(0,s.get(x)||0);});}),
 			peak=Math.max.apply(null,vals.map(function(a){return Math.max.apply(null,a);})),u=unit(peak),
 			raw=(peak/u[0]||1)/4,e=Math.pow(10,Math.floor(Math.log(raw)/Math.LN10)),q=raw/e,
 			step=(q<=1?1:q<=2?2:q<=2.5?2.5:q<=5?5:10)*e,n=Math.max(1,Math.ceil((peak/u[0]||1)/step-1e-9)),max=step*n*u[0],
 			svg=svgE('svg',{'viewBox':'0 0 '+W+' '+H,'preserveAspectRatio':'none','class':'qos-lv-svg','aria-hidden':'true'}),
 			xs=vis.map(function(x){return (x.t-(t1-w))/w*W;}),end=xs[xs.length-1],
-			plot=E('div',{'class':'qos-lv-plot'},svg),i,ends,div=lv.win===60?4:5;
+			plot=E('div',{'class':'qos-lv-plot'},svg),i,div=lv.win===60?4:5;
 		function Y(v){return H-v/max*H;}
 		function path(v,from,to){
 			var y=v.map(Y),m=[],d='M'+xs[from].toFixed(1)+' '+y[from].toFixed(2),k,a,c,h;
@@ -3399,19 +3399,14 @@ return view.extend({
 				from=k;
 			}
 		});
-		// Figures at the line ends, moved apart where they would overlap.
-		ends=ser.map(function(s,j){var v=vals[j][vis.length-1];return {s:s,v:v,y:Y(v),l:Y(v)};}).sort(function(a,c){return a.y-c.y;});
-		for(i=1;i<ends.length;i++)ends[i].l=Math.max(ends[i].l,ends[i-1].l+gap);
-		for(i=ends.length-1;i>=0;i--)ends[i].l=Math.min(ends[i].l,i===ends.length-1?101:ends[i+1].l-gap);
-		ends.forEach(function(o){
-			plot.appendChild(E('i',{'class':'qos-lv-dot','style':'left:'+(end/W*100)+'%;top:'+o.y+'%;background:'+o.s.color}));
-			plot.appendChild(E('b',{'class':'qos-lv-end','style':'top:'+o.l+'%;color:'+o.s.color},fmt(o.v/u[0])));
+		ser.forEach(function(s,j){
+			plot.appendChild(E('i',{'class':'qos-lv-dot','style':'left:'+(end/W*100)+'%;top:'+Y(vals[j][vis.length-1])+'%;background:'+s.color}));
 		});
 		plot.appendChild(E('div',{'class':'qos-lv-cur'}));
 		plot.appendChild(E('div',{'class':'qos-lv-tip'}));
 		b.qosMap={vis:vis,ser:ser,vals:vals,xs:xs,W:W,Y:Y,t1:t1,fmt:function(v){return fmt(v/u[0]);}};
 		$('qos-lv-'+id+'-u').textContent=u[1];
-		dom.content($('qos-lv-'+id+'-l'),ser.map(function(s){return E('span',{},[liveSw(s),s.name]);}));
+		dom.content($('qos-lv-'+id+'-l'),ser.map(function(s,j){return E('span',{},[liveSw(s),s.name,E('b',{},fmt(vals[j][vis.length-1]/u[0]))]);}));
 		var ax=[];
 		for(i=div;i>=0;i--)ax.push(E('span',{'style':'left:'+((div-i)/div*100)+'%'},!i?_('now'):lv.win===60?_('-%ds').format(60*i/div):_('-%dm').format(lv.win/60*i/div)));
 		dom.content(b,[plot,E('div',{'class':'qos-lv-ax'},ax)]);
@@ -5170,6 +5165,18 @@ JSEOF
 	border-radius: 1em;
 }
 
+/* A fixed width, so the names stay put while the figures change. */
+#qos-lv .qos-lv-chips b {
+	min-width: 2.6em;
+	margin-left: .5em;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-lv-pk .qos-lv-chips b {
+	min-width: 3.4em;
+}
+
 #qos-lv .qos-lv-bd {
 	padding: .75em;
 }
@@ -5183,12 +5190,13 @@ JSEOF
 #qos-lv .qos-lv-plot {
 	position: relative;
 	height: 15em;
-	margin: .5em 3.6em 0 3em;
+	margin: .5em 1em 0 3em;
 }
 
 #qos-lv-pk .qos-lv-plot {
 	height: 11em;
 }
+
 
 #qos-lv .qos-lv-svg {
 	display: block;
@@ -5210,24 +5218,15 @@ JSEOF
 	vector-effect: non-scaling-stroke;
 }
 
-#qos-lv .qos-lv-y,
-#qos-lv .qos-lv-end {
+#qos-lv .qos-lv-y {
+	right: calc(100% + .7em);
+	opacity: .7;
 	position: absolute;
 	font-size: .8em;
 	line-height: 1;
 	white-space: nowrap;
 	transform: translateY(-50%);
 	font-variant-numeric: tabular-nums;
-}
-
-#qos-lv .qos-lv-y {
-	right: calc(100% + .7em);
-	opacity: .7;
-}
-
-#qos-lv .qos-lv-end {
-	left: calc(100% + .8em);
-	font-weight: 600;
 }
 
 #qos-lv .qos-lv-dot,
@@ -5242,8 +5241,14 @@ JSEOF
 #qos-lv .qos-lv-ax {
 	position: relative;
 	height: 1.2em;
-	margin: .5em 3.6em 0 3em;
+	margin: .5em 1em 0 3em;
 	font-size: 1em;
+}
+
+/* Room for six figures. */
+#qos-lv-pk .qos-lv-plot,
+#qos-lv-pk .qos-lv-ax {
+	margin-left: 4em;
 }
 
 #qos-lv .qos-lv-ax span {

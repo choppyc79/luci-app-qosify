@@ -272,7 +272,7 @@ time, and nothing is read while the page is in the background. **Download** and 
 direction, next to a window of 1, 5 or 10 minutes and **Pause**.
 
 - **Throughput by tin** and **Traffic by tin** — each CAKE tin's rate over time, with a readout
-  under the pointer, and its part of the traffic in the window.
+  under the pointer and the current rate beside its name, and its part of the traffic in the window.
 - **Queue delay** and **Drops** — CAKE's average delay per tin now, and the drops in the window.
 - **DNS cache** — the hit rate since the counters began and its course over the window (snapshots
   only).
