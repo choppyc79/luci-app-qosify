@@ -1840,7 +1840,7 @@ return view.extend({
 			for(k in t){
 				e=t[k]||{};
 				var s=sect(k);
-				out.push(E('div',{'class':'cbi-section'},[E('h3',{},(g==='devices'?_('device %s'):_('interface %s')).format(k)),
+				out.push(E('div',{'class':'cbi-section'},[E('h3',{},tx((g==='devices'?_('device %s'):_('interface %s')).format(k))),
 					kvTable([
 						kvRow(_('State'),badge(e.active?'success':'danger',e.active?_('active'):_('inactive'))),
 						kvRow(_('Device'),E('code',{},[e.ifname||'-'])),
@@ -1865,7 +1865,7 @@ return view.extend({
 		if(st&&st.dns_cache)note=E('p',{'class':'qos-cn-note'},_('DNS cache: %d hits, %d misses').format(st.dns_cache.hits||0,st.dns_cache.misses||0));
 		return E('div',{'class':'cbi-section qos-cnt'},[E('h3',{},_('Counters')),
 			gridTable([_('Class'),_('Packets'),_('Share')],rows.slice(0,4).map(function(r){
-				return [r[0],r[1].toLocaleString(),total?Math.round(r[1]*100/total)+'%':'-'];
+				return [[r[0]],r[1].toLocaleString(),total?Math.round(r[1]*100/total)+'%':'-'];
 			}),st?_('No counters yet'):ctx.running===false?_('qosify is not running'):_('get_stats did not answer'))].concat(note?[note]:[]));
 	},
 
@@ -5472,7 +5472,7 @@ function tx(v){return typeof v==='string'?[v]:v;}
 function badge(kind,t){return E('span',{'class':'label '+kind},tx(t));}
 function unk(){return badge('warning',_('Unknown'));}
 function kvRow(k,v){return E('tr',{'class':'tr'},[E('td',{'class':'td left','width':'33%'},tx(k)),E('td',{'class':'td left'},tx(v))]);}
-function box(title,rows){return E('div',{},[E('p',{'class':'qos-cap'},title),E('div',{'class':'qos-box'},E('table',{'class':'table'},rows))]);}
+function box(title,rows){return E('div',{},[E('p',{'class':'qos-cap'},tx(title)),E('div',{'class':'qos-box'},E('table',{'class':'table'},rows))]);}
 function isRunning(r){try{var i=r.qosify.instances;for(var k in i)if(i[k].running)return true;}catch(e){}return false;}
 function runPid(r){try{var i=r.qosify.instances;for(var k in i)if(i[k].running&&i[k].pid)return i[k].pid;}catch(e){}return 0;}
 // The status keys are option name; qosify.init sends no disabled section
