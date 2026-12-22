@@ -272,11 +272,15 @@ Graphs that fill in while the tab is open. Nothing is stored on the router, they
 time, and nothing is read while the page is in the background. **Download** and **Upload** pick the
 direction, next to a window of 1, 5 or 10 minutes and **Pause**.
 
-- **Throughput by tin** and **Traffic by tin** — each CAKE tin's rate over time, with a readout
-  under the pointer and the current rate beside its name, and its part of the traffic in the window.
+- **Throughput by tin** — each CAKE tin's rate over time, with a readout under the pointer and the
+  current rate beside its name.
+- **Traffic by tin** — each tin's part of the traffic in the window.
 - **Queue delay** and **Drops** — CAKE's average delay per tin now, and the drops in the window.
 - **DNS cache** — the hit rate since the counters began and its course over the window (snapshots
   only).
+- **Share by tin and class** — each class's part of the packets in the window, under its tin. qosify
+  counts both directions together here. A class appears with its first packet, so the list grows
+  with use. With no single CAKE mode, or in a read-only session, the classes are listed without tins.
 - **Packets per class** — the six busiest classes. Classes in one tin share its colour, so the
   second is dashed.
 

@@ -1658,6 +1658,10 @@ function liveSw(s){
 	return s.dash==null?E('span',{'class':'qos-sw','style':'background:'+s.color}):
 		E('span',{'class':'qos-sw qos-sw-ln','style':'border-color:'+s.color+';border-top-style:'+(!s.dash?'solid':s.dash%2?'dashed':'dotted')});
 }
+function liveBar(lbl,w,color,val,cls){
+	return E('div',{'class':'qos-lv-bar'+(cls?' '+cls:'')},[E('span',{},lbl),
+		E('div',{},E('i',{'style':'width:'+w+'%;background:'+color})),E('b',{},[val])]);
+}
 function valRow(lbl,el){
 	var n=Array.isArray(el)?el[0]:el;
 	if(n&&!n.id&&n.querySelector)n=n.querySelector('[id]');
@@ -3181,6 +3185,7 @@ return view.extend({
 			E('div',{'class':'qos-lv-row','id':'qos-lv-row'},[
 				card('tr',_('Traffic by tin')),card('dl',_('Queue delay')),card('dr',_('Drops')),card('ca',_('DNS cache'))
 			]),
+			card('sh',this.readonly?_('Share by class'):_('Share by tin and class')),
 			card('pk',_('Packets per class'),'',true),
 			E('p',{'class':'qos-lv-note'},_('The graphs fill in while this tab is open. Nothing is stored on the router.'))
 		]);
@@ -3230,7 +3235,7 @@ return view.extend({
 			cur.dir[g.dir]=(cur.dir[g.dir]||[]).concat(g.map(function(r){
 				return {name:two?g.mode+' '+r.name:r.name,color:r.color,bytes:r.bytes||0,drops:r.drops||0,delay:r.delay};}));
 		});
-		if(stats)this.classTotals(stats,mode).forEach(function(r){cur.pk[r.name]={pk:r.pk,color:r.color};});
+		if(stats)this.classTotals(stats,mode).forEach(function(r){cur.pk[r.name]={pk:r.pk,color:r.color,tin:r.tin};});
 		c=stats&&stats.dns_cache;
 		if(c)cur.dns={hits:c.hits||0,all:(c.hits||0)+(c.misses||0)};
 		// Two reads close together would turn a few packets into a spike.
@@ -3245,7 +3250,10 @@ return view.extend({
 					return {name:r.name,color:r.color,bytes:n,bps:n*8/dt,drop:Math.max(0,r.drops-p[i].drops),delay:r.delay};});
 			});
 			Object.keys(cur.pk).forEach(function(k){
-				if(prev.pk[k])s.pk[k]={color:cur.pk[k].color,pps:Math.max(0,cur.pk[k].pk-prev.pk[k].pk)/dt};
+				var n;
+				if(!prev.pk[k])return;
+				n=Math.max(0,cur.pk[k].pk-prev.pk[k].pk);
+				s.pk[k]={color:cur.pk[k].color,tin:cur.pk[k].tin,n:n,pps:n/dt};
 			});
 			if(cur.dns&&prev.dns&&cur.dns.all>=prev.dns.all)s.dns={hits:Math.max(0,cur.dns.hits-prev.dns.hits),all:cur.dns.all-prev.dns.all};
 			lv.samples.push(s);
@@ -3288,6 +3296,7 @@ return view.extend({
 		show('qos-lv-dr',!self.readonly);
 		show('qos-lv-row',run!==false);
 		show('qos-lv-ca',ok&&lv.stats&&lv.stats.dns_cache);
+		show('qos-lv-sh',run!==false);
 		show('qos-lv-pk',run!==false);
 		function none(id,t){
 			var b=$('qos-lv-'+id+'-b');
@@ -3296,7 +3305,7 @@ return view.extend({
 			dom.content($('qos-lv-'+id+'-l'),'');
 			$('qos-lv-'+id+'-u').textContent='';
 		}
-		if(!ok){['tp','tr','dl','dr','pk'].forEach(function(i){none(i,_('Collecting data...'));});return;}
+		if(!ok){['tp','tr','dl','dr','sh','pk'].forEach(function(i){none(i,_('Collecting data...'));});return;}
 
 		if(!rows.length)['tp','tr','dl','dr'].forEach(function(i){none(i,_('No CAKE tin statistics.'));});
 		else{
@@ -3316,6 +3325,8 @@ return view.extend({
 			$('qos-lv-dr-u').textContent=span;
 		}
 		this.liveCache(vis,t1,span);
+		if(this.liveShare(vis,rows))$('qos-lv-sh-u').textContent=_('of packets, %s').format(span);
+		else none('sh',_('No class traffic yet.'));
 
 		vis.forEach(function(x){Object.keys(x.pk).forEach(function(k){
 			pk[k]=pk[k]||{color:x.pk[k].color,max:0};
@@ -3463,9 +3474,34 @@ return view.extend({
 		var mx=Math.max.apply(null,rows.map(function(r){return get(r)||0;}));
 		dom.content($('qos-lv-'+id+'-b'),rows.map(function(r){
 			var v=get(r);
-			return E('div',{'class':'qos-lv-bar'},[E('span',{},[liveSw(r),r.name]),
-				E('div',{},E('i',{'style':'width:'+(mx&&v?Math.max(v/mx*100,2):0)+'%;background:'+r.color})),E('b',{},v==null?'-':fmt(v))]);
+			return liveBar([liveSw(r),r.name],mx&&v?Math.max(v/mx*100,2):0,r.color,v==null?'-':fmt(v));
 		}));
+	},
+
+	// Each class's part of the packets in the window, under the tin its egress
+	// codepoint lands in. get_stats counts both directions together, so the switch
+	// does not change it. A class joins the list with its first packet and stays, so
+	// the box only grows. Without a single CAKE mode, or without the tins (read-only),
+	// the classes are listed on their own.
+	liveShare:function(vis,rows){
+		var m=this.cakeModes(),c=m.length===1&&TIN_COLORS[m[0]],fold=c&&c.length===rows.length,cl={},all=0,grp=[],rest=[];
+		this._lv.samples.forEach(function(x){Object.keys(x.pk).forEach(function(k){
+			var p=x.pk[k];
+			if(!cl[k]&&p.n)cl[k]={name:k,n:0};
+			if(cl[k]){cl[k].color=p.color;cl[k].tin=p.tin;}
+		});});
+		vis.forEach(function(x){Object.keys(x.pk).forEach(function(k){if(cl[k]){cl[k].n+=x.pk[k].n;all+=x.pk[k].n;}});});
+		function bar(l,n,color,cls){return liveBar(l,n?Math.max(n/all*100,.5):0,color,fmtShare(all?n/all*100:0),cls);}
+		function list(a){return a.sort(function(x,y){return y.n-x.n||(x.name<y.name?-1:1);});}
+		if(fold)rows.forEach(function(r,i){
+			var a=Object.keys(cl).map(function(k){return cl[k];}).filter(function(x){return x.tin===rows.length-1-i;});
+			if(a.length)grp.push(E('div',{},[bar([liveSw(r),r.name],a.reduce(function(p,x){return p+x.n;},0),r.color,'qos-lv-tin')].concat(
+				list(a).map(function(x){return bar([x.name],x.n,r.color,'qos-lv-cls');}))));
+		});
+		Object.keys(cl).forEach(function(k){if(!fold||cl[k].tin<0)rest.push(cl[k]);});
+		list(rest).forEach(function(x){grp.push(bar([liveSw(x),x.name],x.n,x.color));});
+		if(grp.length)dom.content($('qos-lv-sh-b'),E('div',{'class':'qos-lv-share'},grp));
+		return grp.length;
 	},
 
 	// The hit rate since the counters began, and under it the rate over the window,
@@ -5386,6 +5422,42 @@ JSEOF
 	font-variant-numeric: tabular-nums;
 }
 
+/* Share by tin and class: a tin and its classes stay together in one column. */
+#qos-lv .qos-lv-share {
+	columns: 2;
+	column-gap: 2.5em;
+}
+
+#qos-lv .qos-lv-share > div {
+	break-inside: avoid;
+	margin: 0;
+	padding: .2em 0 .5em;
+}
+
+#qos-lv .qos-lv-share .qos-lv-bar {
+	grid-template-columns: minmax(7em, 15em) minmax(0, 1fr) 3.6em;
+}
+
+#qos-lv .qos-lv-tin > span {
+	font-weight: 600;
+}
+
+#qos-lv .qos-lv-cls > span {
+	padding-left: 1.2em;
+}
+
+#qos-lv .qos-lv-cls > div {
+	height: .3em;
+}
+
+#qos-lv .qos-lv-cls > div i {
+	opacity: .75;
+}
+
+#qos-lv .qos-lv-cls b {
+	font-weight: normal;
+}
+
 #qos-lv .qos-lv-spark {
 	display: block;
 	width: 100%;
@@ -5400,6 +5472,10 @@ JSEOF
 }
 
 @media (max-width: 900px) {
+	#qos-lv .qos-lv-share {
+		columns: 1;
+	}
+
 	#qos-lv .qos-lv-kpi {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
