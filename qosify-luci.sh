@@ -723,9 +723,11 @@ return baseclass.extend({
 // Stops as soon as the output passes the size the directory gives, so a ZIP bomb
 // cannot fill the browser's memory.
 async function inflate(data,size){
-	if(typeof DecompressionStream!=='function')
-		throw new Error(_('This browser cannot unpack compressed ZIP files. Use the app\'s own backup.'));
-	var reader=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+	// Throws where the class is missing, or only this format, as in older Chromium.
+	var ds;
+	try{ds=new DecompressionStream('deflate-raw');}
+	catch(e){throw new Error(_('This browser cannot unpack compressed ZIP files. Use the app\'s own backup.'),{cause:e});}
+	var reader=new Blob([data]).stream().pipeThrough(ds).getReader();
 	var out=new Uint8Array(size),got=0;
 	try{
 		for(;;){
