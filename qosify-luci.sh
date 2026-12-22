@@ -2144,7 +2144,7 @@ return view.extend({
 		var self=this;
 		var secN=cfgCount();
 		function row(path,st,ok,n){
-			return [E('code',{},path),st?(ok?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):badge('danger',_('Missing')),
+			return [E('code',{},path),st?(ok?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):ctx.files?badge('danger',_('Missing')):badge('warning',_('Unknown')),
 				st?n:'-',st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-'];
 		}
 		return gridTable([_('File'),_('Status'),_('Entries'),_('Size'),_('Modified')],[
@@ -2637,7 +2637,7 @@ return view.extend({
 		if(index)self.staged.forEach(function(f,name){
 			if(name!=='qosify'&&!index.files.some(function(x){return x.name===name;}))self.staged.delete(name);
 		});
-		var secN=cfgCount(),rows=[row('qosify',UCI_PATH,index&&index.config?(secN?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):badge('danger',_('Missing')),
+		var secN=cfgCount(),rows=[row('qosify',UCI_PATH,index&&index.config?(secN?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):index?badge('danger',_('Missing')):badge('warning',_('Unknown')),
 			N_(secN,'%d section','%d sections').format(secN),index&&index.config,false)];
 		if(index)index.files.forEach(function(file){
 			var c=RULE_COUNTS.get(file.name),n=c&&c.size===file.size&&c.mtime===file.mtime?c.n:null;
