@@ -441,8 +441,9 @@ function ruleName(name) {
 }
 
 // Extra rules files are 01- to 05- followed by a name, so they load after 00-defaults.conf.
+// Without the s flag, ^ and $ also match at a newline inside the name.
 function slotName(name) {
-	return ruleName(name) && match(name, /^0[1-5]-[A-Za-z0-9._+ -]+\.conf$/) != null;
+	return ruleName(name) && match(name, /^0[1-5]-[A-Za-z0-9._+ -]+\.conf$/s) != null;
 }
 
 function regular(s) {
