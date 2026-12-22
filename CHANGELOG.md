@@ -3,6 +3,15 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.57 — 2026-12-22
+
+- **Material**: In dark mode the Live readout, and the heading and total rows that stay in view over a long list on Live
+  and Counters, can be read again. They were white on white.
+- **Live**: A missed reply from the router no longer clears the graphs, and a warning says when rpcd does not answer.
+- **Live**: A reading that is missing, or a counter that was reset, is a gap in the line and a dash, not a drop to zero.
+- **Live**: With interfaces on two CAKE modes, Queue delay and drops shows the full tin names.
+- **Counters**: Show all under DNS Entries keeps the keyboard focus, and its row lines up with the table.
+
 ## v3.2.56 — 2026-12-22
 
 - The Network menu entry, the page heading and the Status → Overview card now read QoSify, as qosify's own README
