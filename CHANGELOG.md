@@ -3,6 +3,17 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.41 — 2026-12-22
+
+- **Overview**: The Service table is now two boxes side by side, **Service** (status, uptime, autostart) and
+  **Rules** (active rule set, shaping, init script), with each interface in its own box below them. The
+  interface box spreads state, device, ingress and egress across the width, and ingress and egress show the
+  set speed, for example `yes - 850mbit`. In the quick settings each hint sits under its field, and
+  **Save & Apply** is a slim footer in the same place on every tab. The Files table has fixed columns, with
+  the figures and dates right-aligned.
+- **Status page**: The qosify card uses the same boxes, with a status pill and an **Open qosify** link, the
+  loaded rules files, and the wan interface with its rates. Without a wan interface it lists every interface.
+
 ## v3.2.40 — 2026-12-22
 
 - **Advanced**: The files table no longer draws its own border inside the section box, so there is one frame
