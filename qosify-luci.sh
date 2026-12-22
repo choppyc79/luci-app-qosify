@@ -4430,7 +4430,8 @@ JSEOF
 	padding-bottom: .6em;
 }
 
-/* The quick settings bar sits close to the Files heading under it. */
+/* Save & Apply is a slim footer under a rule, as the tab panes share one height
+   it stays in the same place on every tab. */
 #qos-qs-sect > .cbi-page-actions {
 	margin-bottom: 0;
 	padding-top: .4em;
@@ -4915,7 +4916,7 @@ JSEOF
 
 #qos-qs-sect .cbi-value-field {
 	display: grid;
-	grid-template-columns: minmax(0, 28em) minmax(0, 1fr);
+	grid-template-columns: minmax(0, 1fr);
 	align-items: center;
 	gap: .3em 1.5em;
 	flex: 1 1 0;
