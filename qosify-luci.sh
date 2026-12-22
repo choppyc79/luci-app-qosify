@@ -2444,18 +2444,21 @@ return view.extend({
 			_('%s is deleted from the router and cannot be restored. Download it first if you need a copy.').format(RULES_DIR+name),
 			_('Delete'),true).then(function(go){
 			if(!go)return null;
+			var on=true;
 			self.lock();
 			ui.showModal(_('Deleting'),[E('p',{},[_('Deleting %s and reloading qosify...').format(name)])]);
 			// Read now: the Advanced tab is not polled, so the list on screen can be old.
 			return listConfigs().then(function(index){
-				var a=activeRuleNames(index)||[];
-				return a.length===1&&a[0]===name?self.activateRules(DEFAULT_RULES):null;
+				var a=activeRuleNames(index);
+				on=!a||a.indexOf(name)>=0;
+				return a&&a.length===1&&on?self.activateRules(DEFAULT_RULES):null;
 			}).then(function(){
 				return callFileDelete(name);
 			}).then(function(){
 				self.ruleDrafts.delete(name);
 				RULE_COUNTS.delete(name);
-				return self.applyService();
+				// applyService() starts a stopped qosify, so not for a file it does not load.
+				if(on)return self.applyService();
 			}).then(function(){
 				ui.hideModal();
 				notify(_('%s deleted.').format(name),'info');
@@ -3894,9 +3897,13 @@ return view.extend({
 			state.size=configBytes(encoded).length;
 			written=true;
 			if(makeActive)await this.activateRules(name);
-			await this.applyService();
-			var msg=await this.checkShapingForSave(_('Rules in %s saved').format(name));
-			notify(msg.text,msg.kind);
+			var act=makeActive?null:activeRuleNames(await listConfigs().catch(function(){return null;}));
+			if(act&&act.indexOf(name)<0)notify(_('%s saved. It is not the active rule set, so qosify was not reloaded.').format(path),'info');
+			else{
+				await this.applyService();
+				var msg=await this.checkShapingForSave(_('Rules in %s saved').format(name));
+				notify(msg.text,msg.kind);
+			}
 			warnings.forEach(function(t){notify(t,'warning');});
 		}
 		catch(e){
