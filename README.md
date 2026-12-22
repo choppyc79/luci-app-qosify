@@ -231,8 +231,8 @@ tins on a phone scroll sideways.
 
 ### Counters
 
-Tables only; the graphs are on the Live tab. **Measure** at the top picks whether shares and order
-go by bytes or packets, with **Reset counters** beside it. The figures below are the traffic and
+Tables only; the graphs are on the Live tab. The heading of a share column says whether it goes by
+bytes or packets. **Reset counters** is at the top. The figures below it are the traffic and
 packets qosify classified, the DNS cache hit rate and the map entries, each only when qosify reports
 it. On 24.10 and 25.12 qosify counts no bytes, so CAKE's own **Downloaded** and **Uploaded** totals
 take that place.
@@ -249,7 +249,7 @@ take that place.
   leave. qosify's `tcp_default`/`udp_default` count as classes unless the default names
   one, and are shown as CS0: a codepoint there marks nothing. Under it, one `get_stats` line with the
   last reload and DNS cache (snapshots only). On 24.10 and 25.12 qosify reports packets only per
-  class, so the shares stay in packets there, with a note when Bytes is picked.
+  class, so its shares go by packets there, with a note.
 - **Traffic by DSCP** — traffic per DSCP codepoint from `get_stats`: the codepoints packets
   really leave the classifier with, flow detection included. Only on snapshots.
 - **DNS Entries** — hits and traffic per `dns:` rule, most traffic first: the top 5, and with

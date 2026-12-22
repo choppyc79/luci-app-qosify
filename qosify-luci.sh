@@ -1265,6 +1265,8 @@ function fmtDelay(u){return u==null?'-':u<1000?Math.round(u)+' µs':u<1e6?(u/100
 // Bits per second: the unit a figure reads best in, and the figure in that unit.
 function rateUnit(v){return v>=1e9?[1e9,'Gbit/s']:v>=1e6?[1e6,'Mbit/s']:[1e3,'kbit/s'];}
 function fmtRate(v){return v>=100||!v?String(Math.round(v)):v.toFixed(v>=10?1:2).replace(/\.?0+$/,'');}
+// Says what a Share column goes by; measure() sets it.
+function shareHead(rows){return rows.unit==='bytes'?_('Share of bytes'):_('Share of packets');}
 function fmtShare(p){
 	if(!p)return '0%';
 	if(p<0.1)return '<0.1%';
@@ -3011,18 +3013,18 @@ return view.extend({
 		this.getClasses().forEach(function(c){m[c.name]=dscpRank(self.dscpVal(c.egress||c.ingress));});
 		return m;
 	},
-	// DNS rows, the most traffic first by the measure, then by dscpRank(). Entries
+	// DNS rows, the most bytes first, then by dscpRank(). Entries
 	// added over ubus (user, no file) carry a timeout and follow the file entries,
 	// so the MAP_ROWS cut falls on them.
 	mapRows:function(entries,dns){
-		var rows=[],dyn=[],cls=this.dscpRanks(),self=this,f=this.cnPk?'packets':'bytes',i,e,a,rk;
+		var rows=[],dyn=[],cls=this.dscpRanks(),self=this,i,e,a,rk;
 		for(i=0;i<entries.length;i++){
 			e=entries[i]||{};
 			if(e.type!=='dns')continue;
 			a=(e.user&&!e.file)?dyn:rows;
 			rk=String(e.dscp==null?'':e.dscp).replace(/^\+/,'');
 			a.push({type:e.type,addr:e.addr,dscp:e.dscp,file:!!e.file,user:!!e.user,
-				timeout:e.timeout,ix:a.length,n:dns&&dns[e.addr]?Number(dns[e.addr][f])||0:0,
+				timeout:e.timeout,ix:a.length,n:dns&&dns[e.addr]?Number(dns[e.addr].bytes)||0:0,
 				rk:cls[rk]!=null?cls[rk]:dscpRank(self.dscpVal(rk))});
 		}
 		function byTraffic(x,y){return y.n-x.n||y.rk-x.rk||x.ix-y.ix;}
@@ -3127,14 +3129,11 @@ return view.extend({
 		return self._cn;
 	},
 
-	// Tables only; the graphs are on the Live tab. The measure picks what the shares
-	// and the order go by; the tables keep both figures.
+	// Tables only; the graphs are on the Live tab.
 	tabCounters:function(){
 		var self=this;
 		return E('div',{'id':'qos-cn'},[
-			E('div',{'class':'qos-cn-top'},[E('label',{'for':'qos-cn-unit'},_('Measure')),
-				E('select',{'id':'qos-cn-unit','data-ro-ok':'1','class':'cbi-input-select','change':function(ev){self.cnPk=ev.target.value==='packets';self.redrawCounters();}},
-					[E('option',{'value':'bytes'},_('Bytes')),E('option',{'value':'packets'},_('Packets'))]),
+			E('div',{'class':'qos-cn-top'},[
 				E('button',{'class':'cbi-button cbi-button-negative','id':'qos-btn-cnreset','disabled':'',
 					'click':function(){return self.resetCounters();}},_('Reset counters'))]),
 			E('div',{'id':'qos-cn-tiles','class':'qos-cn-tiles','style':'display:none'}),
@@ -3525,13 +3524,6 @@ return view.extend({
 			pts?svg:'',E('div',{'class':'qos-lv-sub'},pts?_('Hit rate from 0 to 100%%, %s').format(span):_('No lookups, %s').format(span))]);
 	},
 
-	// A new measure draws again from the last replies, with no new calls.
-	redrawCounters:function(){
-		this.drawClasses();
-		this.drawTins();
-		if(this._cnDns&&this._mapDump)this.fillMap(this._mapDump,this._cnStats&&this._cnStats.dns);
-	},
-
 	// get_stats with reset zeroes the counters it reports: the classes, and on
 	// newer qosify the DSCP and DNS tables and the DNS cache hits. tc owns the tin
 	// counters, which only a new qdisc clears.
@@ -3610,11 +3602,11 @@ return view.extend({
 		rows.bytes=bytes;
 		return this.measure(rows);
 	},
-	// The figure for the shares: bytes where the reply has them,
-	// unless Packets is picked. rows.total sums it; rows.pk and rows.bytes stay
+	// The figure for the shares: bytes where the reply has them, else packets.
+	// rows.total sums it; rows.pk and rows.bytes stay
 	// for the table columns.
 	measure:function(rows){
-		var b=!this.cnPk&&rows.bytes!=null;
+		var b=rows.bytes!=null;
 		rows.unit=b?'bytes':'packets';
 		rows.total=0;
 		rows.forEach(function(r){r.v=b?r.bytes||0:r.pk;rows.total+=r.v;});
@@ -3726,7 +3718,7 @@ return view.extend({
 		if(mark)cols.push([_('DSCP'),0,1]);
 		cols.push([_('Packets'),1]);
 		if(by)cols.push([_('Bytes'),1]);
-		cols.push([_('Share'),1]);
+		cols.push([shareHead(rows),1]);
 		function row(name,m,pk,bytes,share,cls){
 			return {cls:cls,c:[name].concat(mark?[m]:[],[Number(pk).toLocaleString()],by?['%1024.2mB'.format(bytes||0)]:[],[share])};
 		}
@@ -3745,9 +3737,9 @@ return view.extend({
 			this.drawTotals(box,_('Class'),rows,rows.length?_('No class traffic yet.'):_('No per-class counters.'));
 		}
 		else this.emptyTable(box);
-		// 1501e09 (24.10, 25.12) counts packets only per class, so with Bytes picked
-		// the shares stay in packets and the note says why.
-		if(note)note.style.display=rows&&rows.pk&&rows.unit!=='bytes'&&!this.cnPk?'':'none';
+		// 1501e09 (24.10, 25.12) counts packets only per class, so the shares
+		// go by packets and the note says why.
+		if(note)note.style.display=rows&&rows.pk&&rows.unit!=='bytes'?'':'none';
 		// It has no dscp table either, so the section stays hidden there.
 		if(dss)dss.style.display=dt?'':'none';
 		if(ds){if(dt)this.drawTotals(ds,_('DSCP'),this.dscpTotals(dt),_('No DSCP traffic yet.'));else this.emptyTable(ds);}
@@ -3796,7 +3788,7 @@ return view.extend({
 		}
 		t.forEach(function(g,i){
 			self.measure(g);
-			self.drawTable(box.childNodes[i].lastChild,[[_('Tin')],[_('Packets'),1,1],[_('Bytes'),1],[_('Share'),1],[_('Delay'),1],[_('Drops'),1]],g.map(function(r){
+			self.drawTable(box.childNodes[i].lastChild,[[_('Tin')],[_('Packets'),1,1],[_('Bytes'),1],[shareHead(g),1],[_('Delay'),1],[_('Drops'),1]],g.map(function(r){
 				return {sw:r.color,tip:r.marks!=null?'marks %d'.format(r.marks):'',
 					c:[r.name,num(r.pk),siz(r.bytes),fmtShare(g.total?r.v/g.total*100:0),fmtDelay(r.delay),num(r.drops)]};
 			}).concat([{cls:'qt',c:[_('Total'),num(g.pk),siz(g.bytes),'100%','',
@@ -3855,7 +3847,7 @@ return view.extend({
 	},
 
 	// Rebuilt only when the listing's shape or order changes; otherwise only the
-	// figures, bars and footer are rewritten. The dump is kept for a new measure.
+	// figures, bars and footer are rewritten. The dump is kept for Show all.
 	fillMap:function(r,dns,running){
 		var box=$('qos-cn-map'),lg=$('qos-cn-map-sect-title'),sc=$('qos-cn-map-sect');
 		// A dump that did not answer while qosify runs keeps the table on screen
@@ -5902,7 +5894,7 @@ JSEOF
 	margin: .6em;
 }
 
-/* The measure and the reset sit at the top right, where Live has its buttons. */
+/* The reset sits at the top right, where Live has its buttons. */
 #qos-cn .qos-cn-top {
 	display: flex;
 	flex-wrap: wrap;
@@ -5914,11 +5906,6 @@ JSEOF
 
 #qos-cn .qos-cn-top > * {
 	margin: 0;
-}
-
-#qos-cn .qos-cn-top select {
-	width: auto;
-	margin-right: .5em;
 }
 
 /* Footstrap pins a table's titles under its top bar while the page scrolls.
@@ -6196,6 +6183,11 @@ JSEOF
 	#qos-cn-map-sect .table .th:nth-child(3),
 	#qos-cn-map-sect .table .td:nth-child(3) {
 		display: none;
+	}
+
+	/* A long heading takes two lines rather than the room of the names. */
+	#qos-cn .qos-tbl .th.qn {
+		white-space: normal;
 	}
 
 	#qos-cn-map-sect col:nth-child(1) {
