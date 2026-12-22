@@ -5546,7 +5546,7 @@ return baseclass.extend({
 				]),
 				box(_('Rules'),[
 					kvRow(_('Rules files'),nl?badge(nl.length===files.length?'success':'warning',_('%d of %d loaded').format(nl.length,files.length)):'-'),
-					kvRow(_('Active rule set'),nl?(nl.length?nl.map(function(f,i){return [i?', ':'',E('code',{},[f.name])];}).reduce(function(m,x){return m.concat(x);},[]):E('em',{},_('none'))):'-'),
+					kvRow(_('Active rule set'),nl?(nl.length?nl.map(function(f,i){return [i?', ':'',E('code',{},[f.name])];}).reduce(function(m,x){return m.concat(x);},[]):E('em',{},d[4].other?_('files outside /etc/qosify'):_('none'))):'-'),
 					kvRow(_('Shaping'),st?(n?N_(n,'%d interface','%d interfaces').format(n):E('em',{},_('none'))):unk()),
 					kvRow(_('Init script'),d[1]===null?unk():badge(rc?'success':'danger',rc?_('Available'):_('Missing')))
 				])
