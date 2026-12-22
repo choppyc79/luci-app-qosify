@@ -2566,7 +2566,7 @@ return view.extend({
 	// Writes checked [name,text] pairs, the config first, and reloads qosify once.
 	// Resolves with the rule warnings to show.
 	writeFiles:function(list){
-		var self=this,warns=[],defaults=false,config=false;
+		var self=this,warns=[],config=false;
 		return list.reduce(function(p,it){
 			return p.then(function(){
 				var name=it[0],d=it[1];
@@ -2578,16 +2578,14 @@ return view.extend({
 					});
 				}
 				ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
-				if(name===DEFAULT_RULES)defaults=true;
 				return restoreConfig(name,d).then(function(){
 					self.ruleDrafts.delete(name);
 					RULE_COUNTS.delete(name);
 				});
 			});
 		},Promise.resolve()).then(function(){
-			// An uploaded default rule set replaces the active set, as Reset does,
-			// unless a config came with it: that config names the set to load.
-			if(defaults&&!config)return self.activateRules(DEFAULT_RULES,true);
+			// The default rule set uploaded on its own replaces the active set, as Reset does.
+			if(list.length===1&&list[0][0]===DEFAULT_RULES)return self.activateRules(DEFAULT_RULES,true);
 		}).then(function(){
 			// Read after the writes: a glob in list defaults can match a new file as well.
 			// With the list unknown, qosify is reloaded.
