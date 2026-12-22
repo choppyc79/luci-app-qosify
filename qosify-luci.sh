@@ -1253,7 +1253,7 @@ function unq(s){return String(s||'').replace(/^["']|["']$/g,'');}
 function cfgSections(txt){
 	var out=[],cur=null,lines=(txt||'').split('\n');
 	for(var i=0;i<lines.length;i++){
-		var head=lines[i].replace(/#.*$/,'').split(';')[0];
+		var head=lines[i].replace(/#[\s\S]*$/,'').split(';')[0];
 		var m=/^\s*config\s+(\S+)(?:\s+(\S+))?\s*$/.exec(head);
 		if(m){cur={type:unq(m[1]),name:unq(m[2]),start:i,end:i};out.push(cur);}
 		else if(cur&&trim(lines[i])!=='')cur.end=i;
@@ -1332,14 +1332,15 @@ function setOpts(txt,type,name,idx,kv){
 		// An option name may be quoted ('bandwidth_up'), as libuci reads it.
 		var lm=/^\s*list\s+(\S+)(\s|$)/.exec(lines[i]),lk=lm&&unq(lm[1]);
 		if(lm&&(lk in kv))throw new Error(_('%s is a list in this section — edit %s directly').format(lk,UCI_PATH));
-		var m=/^\s*option\s+(\S+)\s+(.*)$/.exec(lines[i]),ok=m&&unq(m[1]);
+		var m=/^\s*option\s+(\S+)\s+([\s\S]*)$/.exec(lines[i]),ok=m&&unq(m[1]);
 		if(m&&(ok in kv)){
 			// Replacing the line would drop a second statement after ; or leave the rest
 			// of a value that runs onto the next line.
 			var st=cfgStmts(lines[i]);
 			if(st.length>1||!uciWords(st[0]||''))throw new Error(_('%s is not one plain statement in this section — edit %s directly').format(ok,UCI_PATH));
 			seen[ok]=1;
-			if(kv[ok]!=null)out.push("\toption "+ok+" '"+qv(kv[ok])+"'");
+			var cm=/^(?:[^'"#]|'[^']*'|"[^"]*")*(#[\s\S]*)$/.exec(lines[i]);
+			if(kv[ok]!=null)out.push("\toption "+ok+" '"+qv(kv[ok])+"'"+(cm?' '+cm[1]:''));
 			continue;
 		}
 		out.push(lines[i]);
