@@ -4433,9 +4433,11 @@ JSEOF
 /* Save & Apply is a slim footer under a rule, as the tab panes share one height
    it stays in the same place on every tab. */
 #qos-qs-sect > .cbi-page-actions {
-	margin-bottom: 0;
-	padding-top: .4em;
-	padding-bottom: .4em;
+	display: flex;
+	justify-content: flex-end;
+	margin: var(--qos-gap) 0 0;
+	padding: var(--qos-gap) 0 0;
+	border-top: 1px solid var(--qos-ln);
 }
 
 /* Reference panels inside a section. */
@@ -5006,6 +5008,10 @@ JSEOF
 
 	#qos-qs-sect .cbi-value {
 		display: block;
+	}
+
+	#qos-cfg-sect .table .td:nth-child(n+2) {
+		text-align: left;
 	}
 
 	#qos-qs-sect .cbi-value label.cbi-value-title {
