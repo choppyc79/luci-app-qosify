@@ -2497,8 +2497,8 @@ return view.extend({
 					btn(_('Delete'),'cbi-button-negative',!rules||name===DEFAULT_RULES,function(){return self.deleteRuleFile(name);},name===DEFAULT_RULES?_('%s is the base set and cannot be deleted').format(name):_('Delete %s').format(name))
 				])];
 		}
-		self.staged.forEach(function(f,name){
-			if(name!=='qosify'&&!(index&&index.files.some(function(x){return x.name===name;})))self.staged.delete(name);
+		if(index)self.staged.forEach(function(f,name){
+			if(name!=='qosify'&&!index.files.some(function(x){return x.name===name;}))self.staged.delete(name);
 		});
 		var secN=uci.sections('qosify').length,rows=[row('qosify',UCI_PATH,index&&index.config?badge('success',_('Valid')):badge('danger',_('Missing')),
 			N_(secN,'%d section','%d sections').format(secN),index&&index.config,false)];
