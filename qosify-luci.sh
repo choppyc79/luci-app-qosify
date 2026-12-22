@@ -1453,9 +1453,11 @@ function cfgLint(secs){
 		var t=s['.type'],n=s['.name']||t;
 		(s['.bad']||[]).forEach(function(k){w.push({hard:true,t:_('%s: "%s" is refused by uci or cannot be checked — use config, option or list, names of letters, digits and _ not shared by two section types, and one plain or fully quoted value with no backslash').format(n,k)});});
 		if(t==='defaults'||t==='class'||t==='alias')INTK.forEach(function(k){
-			if(s[k]!=null&&s[k]!==''&&!/^\d+$/.test(String(s[k])))w.push({t:_('%s: %s "%s" is not a whole number — qosify.init passes it through atoll(), which keeps only the leading digits').format(n,k,s[k])});
-			else if(+s[k]>INTMAX[k])w.push({t:k==='timeout'?_('%s: timeout %s is above %d — the timer in qosify overflows and the daemon can hang').format(n,s[k],INTMAX[k]):
-				_('%s: %s %s is above %d, the most qosify can hold — it is cut to a different value or ignored').format(n,k,s[k],INTMAX[k])});
+			// A timeout of -1 is ~0 in qosify: the entry does not expire.
+			if(s[k]==null||s[k]===''||(k==='timeout'&&String(s[k])==='-1'))return;
+			if(!/^-?\d+$/.test(String(s[k])))w.push({t:_('%s: %s "%s" is not a whole number — qosify.init passes it through atoll(), which keeps only the leading digits').format(n,k,s[k])});
+			else if(k==='timeout'&&+s[k]>INTMAX[k])w.push({t:_('%s: timeout %s is above %d — the timer in qosify overflows and the daemon can hang').format(n,s[k],INTMAX[k])});
+			else if(+s[k]<0||+s[k]>INTMAX[k])w.push({t:_('%s: %s %s is not from 0 to %d — qosify cuts it to a different value or ignores it').format(n,k,s[k],INTMAX[k])});
 		});
 		if(t==='interface'||t==='device'){
 			['bandwidth_up','bandwidth_down','bandwidth','mode','ingress_options','egress_options','options','overhead','overhead_encap','overhead_mpu'].forEach(function(k){
@@ -2292,7 +2294,7 @@ return view.extend({
 			['',8,E('input',{'type':'text','class':'cbi-input-text','id':'qdy-val','aria-label':_('value'),'placeholder':_('e.g. %s').format('1.1.1.1')})],
 			['dscp',5,E('select',{'class':'cbi-input-select','id':'qdy-dscp','aria-label':'dscp'},this.getClasses().map(function(c){return c.name;}).concat(dscpList()).map(function(o){return E('option',{'value':o},[o]);}))],
 			['+',1,E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qdy-prio','aria-label':_('Only override the DSCP value if it is zero')})],
-			['timeout',4,E('input',{'type':'number','min':'1','class':'cbi-input-text','id':'qdy-tmo','aria-label':'timeout','placeholder':d.timeout||'3600'})],
+			['timeout',4,E('input',{'type':'number','min':'-1','max':INTMAX.timeout,'class':'cbi-input-text','id':'qdy-tmo','aria-label':'timeout','placeholder':d.timeout||'3600'})],
 			['',2,E('button',{'class':'cbi-button cbi-button-add','click':function(){return self.dynAdd();}},_('Add'))]];
 		var f=fold('qos-dyn-sect',_('Dynamic Entries'),[
 			sdesc(_('Added to the running qosify at once and not saved: an entry expires after its timeout (the defaults timeout when left empty) and a qosify restart drops it. One on a match from the rules file overrides it until then.')),
@@ -2309,7 +2311,7 @@ return view.extend({
 		var self=this,k=$('qdy-type').value,v=trim($('qdy-val').value),c=$('qdy-dscp').value,t=trim($('qdy-tmo').value);
 		var ok=k==='ipv4'?ip4Ok(v):k==='ipv6'?ip6Ok(v):k==='dns'?/^\S+$/.test(v):portOk(v);
 		if(!ok){notify(_('"%s" is not a value qosify accepts for %s.').format(v,k),'danger');return;}
-		if(t&&!(/^\d+$/.test(t)&&+t>0&&+t<=INTMAX.timeout)){notify(_('timeout must be 1 to %d seconds.').format(INTMAX.timeout),'danger');return;}
+		if(t&&t!=='-1'&&!(/^\d+$/.test(t)&&+t>0&&+t<=INTMAX.timeout)){notify(_('timeout must be 1 to %d seconds, or -1 for never.').format(INTMAX.timeout),'danger');return;}
 		if(!c){notify(_('No classes defined. Add classes in the Config tab first.'),'danger');return;}
 		self.lock();
 		return callQosifyAdd.apply(null,[($('qdy-prio').checked?'+':'')+c,t?+t:undefined].concat(dynArgs(k,v))).then(function(){
