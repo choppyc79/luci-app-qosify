@@ -1658,7 +1658,7 @@ return view.extend({
 		return E('div',{'class':'cbi-section qos-cnt'},[E('h3',{},_('Counters')),
 			gridTable([_('Class'),_('Packets'),_('Share')],rows.slice(0,4).map(function(r){
 				return [r[0],r[1].toLocaleString(),total?Math.round(r[1]*100/total)+'%':'-'];
-			}),st?_('No counters yet'):ctx.running===false?_('qosify is not running'):_('get_stats did not answer')),note]);
+			}),st?_('No counters yet'):ctx.running===false?_('qosify is not running'):_('get_stats did not answer'))].concat(note?[note]:[]));
 	},
 
 	buildCfgSect:function(ctx){
