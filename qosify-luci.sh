@@ -2412,11 +2412,11 @@ return view.extend({
 	// a match from the files overrides it, and loses its timeout when they load again.
 	dynSect:function(){
 		var self=this,d=uci.sections('qosify','defaults')[0]||{};
-		var qr=[['match',4,E('select',{'class':'cbi-input-select','id':'qdy-type','aria-label':_('match')},DYN_KEYS.map(function(k){return E('option',{'value':k},k);}))],
+		var qr=[[_('match'),4,E('select',{'class':'cbi-input-select','id':'qdy-type','aria-label':_('match')},DYN_KEYS.map(function(k){return E('option',{'value':k},k);}))],
 			['',8,E('input',{'type':'text','class':'cbi-input-text','id':'qdy-val','aria-label':_('value'),'placeholder':_('e.g. %s').format('1.1.1.1')})],
 			['dscp',5,E('select',{'class':'cbi-input-select','id':'qdy-dscp','aria-label':'dscp'},this.getClasses().map(function(c){return c.name;}).concat(dscpList()).map(function(o){return E('option',{'value':o},[o]);}))],
 			['+',1,E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qdy-prio','aria-label':plusHelp(),'title':plusHelp()})],
-			['timeout',4,E('input',{'type':'number','min':'-1','max':INTMAX.timeout,'class':'cbi-input-text','id':'qdy-tmo','aria-label':'timeout','placeholder':d.timeout||'3600'})],
+			[_('timeout'),4,E('input',{'type':'number','min':'-1','max':INTMAX.timeout,'class':'cbi-input-text','id':'qdy-tmo','aria-label':_('timeout'),'placeholder':d.timeout||'3600'})],
 			['',2,E('button',{'class':'cbi-button cbi-button-add','click':function(){return self.dynAdd();}},_('Add'))]];
 		var f=fold('qos-dyn-sect',_('Dynamic Entries'),[
 			sdesc(_('Added to the running qosify at once and not saved: a qosify restart drops it. A port or dns entry expires after its timeout (the defaults timeout when left empty); an address stays at least 300 s longer, and as long as it has traffic. One on a match from the rules file overrides that rule, and once the rules are loaded again it stays until you remove it.')),
@@ -3027,7 +3027,7 @@ return view.extend({
 	mapNodes:function(rows){
 		var cells=this._mapCells=[],wcol=rows.some(function(r){return r.timeout!=null;}),
 			cols=[['dns',30],['dscp',12],[_('file / user'),10],['',15],[_('hits / packets / bytes'),28,1]];
-		if(wcol)cols.push(['timeout',12,1]);
+		if(wcol)cols.push([_('timeout'),12,1]);
 		var trs=rows.slice(0,MAP_ROWS).map(function(r){
 			var src=[],a=String(r.addr!=null?r.addr:'-'),c={f:E('div'),t:E('td',{'class':'td qn'}),w:wcol?E('td',{'class':'td qn'}):null};
 			if(r.file)src.push('file');
@@ -3398,7 +3398,7 @@ return view.extend({
 		if(st){
 			rows=this.classTotals(st,mode);
 			if(MODES.indexOf(mode)>=0)this.drawGroups(box,rows,mode);
-			else this.drawChart(box,rows,_('No per-class counters.'),'class');
+			else this.drawChart(box,rows,_('No per-class counters.'),_('class'));
 		}
 		else{box.qosChart=null;dom.content(box,'');}
 		// 1501e09 (24.10, 25.12) counts packets only per class, so with Bytes picked
