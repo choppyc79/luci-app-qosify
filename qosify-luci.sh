@@ -2016,8 +2016,8 @@ return view.extend({
 
 	renderCfgFiles:function(ctx){
 		var self=this;
-		var cfgOk=(ctx.cfgOk!=null)?ctx.cfgOk:((ctx.cfgRaw||'').length>10&&HAS_CFG.test(ctx.cfgRaw||''));
-		var secN=uci.sections('qosify').length;
+		// No sections: the file is empty, or uci cannot parse it.
+		var secN=uci.sections('qosify').length,cfgOk=secN>0;
 		function row(path,st,ok,n){
 			return [E('code',{},path),st?(ok?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):badge('danger',_('Missing')),
 				st?n:'-',st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-'];
@@ -2500,7 +2500,7 @@ return view.extend({
 		if(index)self.staged.forEach(function(f,name){
 			if(name!=='qosify'&&!index.files.some(function(x){return x.name===name;}))self.staged.delete(name);
 		});
-		var secN=uci.sections('qosify').length,rows=[row('qosify',UCI_PATH,index&&index.config?badge('success',_('Valid')):badge('danger',_('Missing')),
+		var secN=uci.sections('qosify').length,rows=[row('qosify',UCI_PATH,index&&index.config?(secN?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):badge('danger',_('Missing')),
 			N_(secN,'%d section','%d sections').format(secN),index&&index.config,false)];
 		if(index)index.files.forEach(function(file){
 			var c=RULE_COUNTS.get(file.name),n=c&&c.size===file.size&&c.mtime===file.mtime?c.n:null;
@@ -3762,7 +3762,8 @@ return view.extend({
 
 	updateRuleFiles:function(index){
 		var self=this,controls=self.ruleControls;
-		var signature=JSON.stringify(index);
+		// The config row of the table shows the sections uci loaded, so they count too.
+		var signature=JSON.stringify([index,uci.sections('qosify').length]);
 		if(signature===self.ruleFileSignature){
 			self.renderRuleEditor(false);
 			return Promise.resolve();
@@ -4138,10 +4139,8 @@ return view.extend({
 				qstatus:null
 			};
 			if(withFiles){
-				self._cfgOk=(ctx.cfgRaw||'').length>10&&HAS_CFG.test(ctx.cfgRaw||'');
 				if(ctx.cfgRaw===null)notify(_('%s could not be read — the editor is left empty and will not be saved over it.').format(UCI_PATH),'danger');
 			}
-			ctx.cfgOk=self._cfgOk;
 			return self.uptime(d[0]).then(function(u){ctx.uptime=u;return ctx;});
 		});
 	},
