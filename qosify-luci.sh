@@ -1644,6 +1644,11 @@ function confirmDialog(title,text,label,negative){
 	});
 }
 
+// Footstrap changes pages without a reload, so window outlives the view: one listener
+// for the open page, rather than one more per visit.
+var openPage=null;
+window.addEventListener('resize',function(){if(openPage)openPage.fitEditor();});
+
 return view.extend({
 	handleSaveApply:null,handleSave:null,handleReset:null,
 	currentTab:'ov',
@@ -1710,7 +1715,7 @@ return view.extend({
 		root.appendChild(group);
 		ui.tabs.initTabGroup(group.childNodes);
 		this.currentTab=want;
-		window.addEventListener('resize',function(){self.fitEditor();});
+		openPage=this;
 		root.firstChild.addEventListener('load',function(){self.fitEditor();});
 
 		if(this.readonly){
