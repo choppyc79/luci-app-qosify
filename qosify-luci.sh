@@ -4017,7 +4017,12 @@ return view.extend({
 				notes.push(sdesc(_('%s is not the active rule set, so qosify skips it. Save & Apply with the box ticked to switch to it.').format(name)));
 			if(state&&state.text!==state.original)notes.push(sdesc(_('Unsaved draft for %s.').format(name)));
 		}
-		dom.content(controls.info,notes);
+		// Written only when it changes: the box is a live region, and Retry keeps its focus.
+		var sig=name+'\n'+notes.map(function(n){return n.textContent;}).join('\n');
+		if(controls.infoSig!==sig){
+			controls.infoSig=sig;
+			dom.content(controls.info,notes);
+		}
 	},
 
 	editableRule:function(){
