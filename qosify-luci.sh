@@ -1786,7 +1786,8 @@ return view.extend({
 		var sn=ifSect();
 		var w=(sn&&uci.get('qosify',sn.id))||{};
 		// Save writes to the section shown here, whatever the config holds by then.
-		self._qs={sn:sn,bw:w.bandwidth};
+		// Blank when the file is there but did not load: a save would clear the options in it.
+		self._qs={sn:sn,bw:w.bandwidth,blank:!uci.state.values.qosify&&(!ctx.files||!!ctx.files.config)};
 		var enChecked=(w['.name']!=null&&!uciBool(w.disabled,false));
 		function chk(name,val){return E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'q-'+name,'data-q':name,'checked':val?'checked':null});}
 		function txt(name,val,ph){return E('input',{'type':'text','class':'cbi-input-text','id':'q-'+name,'data-q':name,'value':val||'','placeholder':ph||''});}
@@ -3549,6 +3550,10 @@ return view.extend({
 
 	saveQuick:function(){
 		var self=this;
+		if(self._qs.blank){
+			notify(_('%s could not be loaded, so quick settings cannot be saved over it. Fix it on the Config tab or reload the page.').format(UCI_PATH),'danger');
+			return;
+		}
 		var get=function(id){var e=$('q-'+id);return e?e.value:'';};
 		var chk=function(id){var e=$('q-'+id);return e&&e.checked;};
 		var bw=function(s){return trim(s).replace(/\s+/g,'');};
@@ -3600,15 +3605,17 @@ return view.extend({
 		self.lock();
 		ui.showModal(_('Saving'),[E('p',{},_('Saving settings and applying...'))]);
 		var written=false;
-		return callUciRevert('qosify').then(function(){
-			return Promise.all([readConfigText('qosify'),listConfigs().then(function(r){return r.config;}).catch(function(){return null;})]);
-		}).then(function(r){
+		return Promise.all([
+			readConfigText('qosify'),listConfigs().then(function(r){return r.config;}).catch(function(){return null;})
+		]).then(function(r){
 			var txt=r[0]||'',st=r[1];
 			if(!trim(txt)&&st&&st.size>0)
 				throw new Error(_('%s came back empty although it is %d bytes on disk — refusing to overwrite it').format(UCI_PATH,st.size));
 			return restoreConfig('qosify',setOpts(txt,sn.type,sn.name,sn.idx,kv));
 		}).then(function(){
 			written=true;
+			return callUciRevert('qosify');
+		}).then(function(){
 			uci.unload('qosify');
 			return uci.load('qosify');
 		}).then(function(){
@@ -3682,9 +3689,7 @@ return view.extend({
 				var stopped=false;
 				self.lock();
 				// The file is emptied last: cleanup reads the device list from it.
-				return callUciRevert('qosify').then(function(){
-					return callRcInit('qosify','stop');
-				}).then(function(){
+				return callRcInit('qosify','stop').then(function(){
 					return self.waitForStopped(4000);
 				}).then(function(down){
 					// cleanup deletes the root and clsact qdiscs and the ifb devices, so
@@ -3696,6 +3701,8 @@ return view.extend({
 					return L.resolveDefault(fs.exec('/usr/share/qosify-luci/cleanup',[]),null);
 				}).then(function(){
 					return restoreConfig('qosify','');
+				}).then(function(){
+					return callUciRevert('qosify');
 				}).then(function(){
 					uci.unload('qosify');
 					return uci.load('qosify');
@@ -3716,10 +3723,11 @@ return view.extend({
 		self.lock();
 		ui.showModal(_('Saving'),[E('p',{},_('Writing config and reloading qosify...'))]);
 		var written=false;
-		return callUciRevert('qosify').then(function(){
-			return restoreConfig('qosify',data);
-		}).then(function(){
+		// The write goes first: uci revert fails while the file is missing or broken.
+		return restoreConfig('qosify',data).then(function(){
 			written=true;
+			return callUciRevert('qosify');
+		}).then(function(){
 			uci.unload('qosify');
 			return uci.load('qosify');
 		}).then(function(){
@@ -4000,12 +4008,10 @@ return view.extend({
 		var self=this;
 		self.lock();
 		ui.showModal(_('Resetting'),[E('p',{},_('Restoring defaults...'))]);
-		return callUciRevert('qosify').then(function(){
-			return Promise.all([
-				fs.read('/usr/share/qosify-luci/qosify'),
-				fs.read('/usr/share/qosify-luci/00-defaults.conf')
-			]);
-		}).then(function(t){
+		return Promise.all([
+			fs.read('/usr/share/qosify-luci/qosify'),
+			fs.read('/usr/share/qosify-luci/00-defaults.conf')
+		]).then(function(t){
 			// The template lists /etc/qosify/*.conf; a reset loads the default rules only,
 			// and any other rules file stays on disk, inactive.
 			return restoreConfig('qosify',setDefaultsList(t[0],rulePattern(DEFAULT_RULES))).catch(function(e){
@@ -4015,6 +4021,8 @@ return view.extend({
 					throw new Error(_('%s was reset but %s was not written: %s').format(UCI_PATH,RULES_PATH,e));
 				});
 			});
+		}).then(function(){
+			return callUciRevert('qosify');
 		}).then(function(){
 			uci.unload('qosify');
 			return uci.load('qosify');
