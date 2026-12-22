@@ -1558,6 +1558,7 @@ function cfgLint(secs){
 			});
 			['dscp_default_tcp','dscp_default_udp'].forEach(function(k){
 				if(s[k]!=null&&s[k]!==''&&!dscpOk(s[k],cls))w.push({t:_('%s: %s "%s" is not a class, codepoint or 0-63 — qosify ignores it').format(n,k,s[k])});
+				else if(s[k]&&cls.indexOf(String(s[k]).replace(/^\+/,''))<0)w.push({t:_('%s: %s "%s" marks nothing — in qosify only a class name here marks the traffic no rule matches').format(n,k,s[k])});
 			});
 		}
 		else if(t==='class'||t==='alias'){
@@ -2216,7 +2217,7 @@ return view.extend({
 		qa.appendChild(fold('qos-qa-ref',_('Reference'),[
 			this.classRef('qos-cls-cfg'),
 			refBox(_('DSCP values'),_('DSCP codepoints: CS0–CS7, AF11–AF43, EF, VA, NQB, LE, DF (NQB needs qosify from June 2026; 24.10 and 25.12 do not have it). A raw value from 0 to 63 is accepted too, and any dscp_* value may also name a class. Prefix with + to override only when the DSCP field is zero (as described from qosify c698349; 24.10 and 25.12 do not honour it).'),[]),
-			refBox(_('Defaults'),_('Defaults qosify applies when a key is absent — interface: mode diffserv4, ingress 1, egress 1, nat 1, host_isolate 1, autorate_ingress 0, multiqueue 0. device: identical except nat 0. defaults: timeout 3600, dscp_default_tcp/udp CS0, dscp_prio/dscp_bulk/dscp_icmp unset, bulk_trigger_pps/bulk_trigger_timeout/prio_max_avg_pkt_len 0 (disabled).'),[])
+			refBox(_('Defaults'),_('Defaults qosify applies when a key is absent — interface: mode diffserv4, ingress 1, egress 1, nat 1, host_isolate 1, autorate_ingress 0, multiqueue 0. device: identical except nat 0. defaults: timeout 3600, dscp_default_tcp/udp unset (traffic no rule matches keeps its mark; only a class name here marks it), dscp_prio/dscp_bulk/dscp_icmp unset, bulk_trigger_pps/bulk_trigger_timeout/prio_max_avg_pkt_len 0 (disabled).'),[])
 		],false));
 		section.appendChild(qa);
 		section.addEventListener('toggle',function(){self.fitEditor();},true);
@@ -3143,13 +3144,14 @@ return view.extend({
 	},
 
 	// tcp_default/udp_default count what no rule matched while dscp_default_tcp/udp
-	// is a codepoint (CS0 when unset or rejected). A default naming a class sends
+	// names no class. dscp_lookup_class() leaves those packets unmarked whatever
+	// codepoint is set, so they are placed with CS0. A default naming a class sends
 	// that traffic to the class itself and leaves the slot idle, so it is skipped.
 	defMarks:function(){
 		var d=uci.sections('qosify','defaults')[0]||{},cls=this.getClasses().map(function(c){return c.name;}),m={},k,v;
 		for(k in CN_DEF){
 			v=d[CN_DEF[k]]?String(d[CN_DEF[k]]):'CS0';
-			if(cls.indexOf(v.replace(/^\+/,''))<0)m[k]=dscpOk(v)?v:'CS0';
+			if(cls.indexOf(v.replace(/^\+/,''))<0)m[k]='CS0';
 		}
 		return m;
 	},
