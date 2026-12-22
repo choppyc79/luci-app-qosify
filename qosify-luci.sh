@@ -1785,6 +1785,8 @@ return view.extend({
 		var self=this;
 		var sn=ifSect();
 		var w=(sn&&uci.get('qosify',sn.id))||{};
+		// Save writes to the section shown here, whatever the config holds by then.
+		self._qs={sn:sn,bw:w.bandwidth};
 		var enChecked=(w['.name']!=null&&!uciBool(w.disabled,false));
 		function chk(name,val){return E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'q-'+name,'data-q':name,'checked':val?'checked':null});}
 		function txt(name,val,ph){return E('input',{'type':'text','class':'cbi-input-text','id':'q-'+name,'data-q':name,'value':val||'','placeholder':ph||''});}
@@ -3561,10 +3563,9 @@ return view.extend({
 		if(bwDn&&!RATE.test(bwDn))notify(_('bandwidth_down does not look like a tc rate (100mbit, 12MBps; leave empty for unlimited) — passing it through anyway'),'warning');
 		if(mpu&&!byteOk(mpu,0)){notify(_('Error: overhead_mpu must be a whole number of bytes from 0 to 256'),'danger');return;}
 		if(ovh==='manual'&&ob&&!byteOk(ob,-64)){notify(_('Error: overhead must be a whole number of bytes from -64 to 256'),'danger');return;}
-		var en=chk('enabled'),s0=ifSect(),bwAll=((s0&&uci.get('qosify',s0.id))||{}).bandwidth;
-		if(en&&!bwAll&&(!bwUp||!bwDn))notify(_('Note: bandwidth not set — CAKE will run unlimited on that direction.'),'warning');
+		var en=chk('enabled'),sn=self._qs.sn||{type:'interface',name:'wan',idx:0};
+		if(en&&!self._qs.bw&&(!bwUp||!bwDn))notify(_('Note: bandwidth not set — CAKE will run unlimited on that direction.'),'warning');
 
-		var sty=s0?s0.type:'interface',sec=s0?s0.name:'wan',sidx=s0?s0.idx:0;
 		// null = remove the option, so clearing a field actually clears it
 		var kv={
 			disabled:en?'0':'1',
@@ -3605,7 +3606,7 @@ return view.extend({
 			var txt=r[0]||'',st=r[1];
 			if(!trim(txt)&&st&&st.size>0)
 				throw new Error(_('%s came back empty although it is %d bytes on disk — refusing to overwrite it').format(UCI_PATH,st.size));
-			return restoreConfig('qosify',setOpts(txt,sty,sec,sidx,kv));
+			return restoreConfig('qosify',setOpts(txt,sn.type,sn.name,sn.idx,kv));
 		}).then(function(){
 			written=true;
 			uci.unload('qosify');
