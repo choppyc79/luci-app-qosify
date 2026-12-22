@@ -3136,15 +3136,16 @@ return view.extend({
 	tabCounters:function(){
 		var self=this;
 		return E('div',{'id':'qos-cn'},[
-			E('div',{'class':'qos-cn-top'},[
-				E('button',{'class':'cbi-button cbi-button-negative','id':'qos-btn-cnreset','disabled':'',
-					'click':function(){return self.resetCounters();}},_('Reset counters'))]),
 			E('div',{'id':'qos-cn-tiles','class':'qos-cn-tiles','style':'display:none'}),
 			E('div',{'class':'qos-cn-pair','id':'qos-cn-tins','style':'display:none'}),
 			E('div',{'class':'qos-cn-pair'},[
 				sect(_('Traffic by Class'),[E('div',{'id':'qos-cn-msg'}),E('div',{'id':'qos-cn-cls'}),
 					E('p',{'id':'qos-cn-note','class':'qos-cn-info','style':'display:none'},[_('qosify reports packets only per class.')]),
-					E('div',{'id':'qos-cn-info'})],{'class':'qos-frame'}),
+					E('div',{'id':'qos-cn-info'}),
+					E('div',{'class':'cbi-page-actions','id':'qos-cn-acts'},
+						E('button',{'class':'cbi-button cbi-button-negative','id':'qos-btn-cnreset','disabled':'',
+							'click':function(){return self.resetCounters();}},_('Reset counters')))
+				],{'id':'qos-cn-cls-sect','class':'qos-frame'}),
 				sect(_('Traffic by DSCP'),E('div',{'id':'qos-cn-dscp'}),{'id':'qos-cn-dscp-sect','class':'qos-frame','style':'display:none'})]),
 			sect(_('DNS Entries'),E('div',{'id':'qos-cn-map'},emP(_('Loading...'))),{'id':'qos-cn-map-sect','class':'qos-frame','style':'display:none'})
 		]);
@@ -3901,12 +3902,15 @@ return view.extend({
 	// Rebuilt only when the listing's shape or order changes; otherwise only the
 	// figures, bars and footer are rewritten. The dump is kept for Show all.
 	fillMap:function(r,dns,running){
-		var box=$('qos-cn-map'),lg=$('qos-cn-map-sect-title'),sc=$('qos-cn-map-sect');
+		var box=$('qos-cn-map'),lg=$('qos-cn-map-sect-title'),sc=$('qos-cn-map-sect'),
+			acts=$('qos-cn-acts'),end=this._cnDns?sc:$('qos-cn-cls-sect');
 		// A dump that did not answer while qosify runs keeps the table on screen
 		// instead of replacing it with "No DNS entries.".
 		if(r==null&&running&&this._mapSig&&this._mapDump)return;
 		this._mapDump=r;
 		if(sc)sc.style.display=this._cnDns?'':'none';
+		// The reset closes the last box on the tab.
+		if(acts&&end&&acts.parentNode!==end)end.appendChild(acts);
 		if(!box||!this._cnDns)return;
 		var e=(r&&r.entries)||[],rows=this.mapRows(e,dns),sig,t;
 		if(!rows.length){
@@ -6047,20 +6051,6 @@ JSEOF
 
 #qos-cn-msg > .alert-message {
 	margin: .6em;
-}
-
-/* The reset sits at the top right, where Live has its buttons. */
-#qos-cn .qos-cn-top {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: flex-end;
-	gap: .5em;
-	margin: 0 0 var(--qos-gap);
-}
-
-#qos-cn .qos-cn-top > * {
-	margin: 0;
 }
 
 /* Footstrap pins a table's titles under its top bar while the page scrolls.

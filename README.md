@@ -232,7 +232,7 @@ tins on a phone scroll sideways.
 ### Counters
 
 Tables only; the graphs are on the Live tab. The heading of a share column says whether it goes by
-bytes or packets. **Reset counters** is at the top. The figures below it are the traffic and
+bytes or packets. **Reset counters** is at the bottom right. The figures at the top are the traffic and
 packets qosify classified, the DNS cache hit rate and the map entries, each only when qosify reports
 it. On 24.10 and 25.12 qosify counts no bytes, so CAKE's own **Downloaded** and **Uploaded** totals
 take that place.
