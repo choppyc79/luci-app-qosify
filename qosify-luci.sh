@@ -2580,8 +2580,11 @@ return view.extend({
 				var name=it[0],d=it[1];
 				if(name==='qosify'){
 					config=true;
-					return callUciRevert('qosify').then(function(){return restoreConfig('qosify',d);}).then(function(){
+					// Reverted after the write: uci cannot load, or revert, a broken or missing file.
+					return restoreConfig('qosify',d).then(function(){
 						done.push(name);
+						return callUciRevert('qosify');
+					}).then(function(){
 						uci.unload('qosify');
 						return uci.load('qosify');
 					});
