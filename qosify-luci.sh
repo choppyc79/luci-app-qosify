@@ -3137,14 +3137,16 @@ return view.extend({
 	tabCounters:function(){
 		var self=this;
 		return E('div',{'id':'qos-cn'},[
-			sect([_('Traffic by CAKE Tin'),E('span',{'id':'qos-cn-measure'},[E('label',{'for':'qos-cn-unit'},_('Measure')),
-				E('select',{'id':'qos-cn-unit','class':'cbi-input-select','change':function(ev){self.cnPk=ev.target.value==='packets';self.redrawCounters();}},
-					[E('option',{'value':'bytes'},_('Bytes')),E('option',{'value':'packets'},_('Packets'))])])],E('div',{'id':'qos-cn-tins'},emP(_('Loading...'))),{'id':'qos-cn-tin-sect','style':'display:none'}),
-			sect(_('Traffic by Class'),[E('div',{'id':'qos-cn-msg'}),E('div',{'id':'qos-cn-bars'}),
-				E('p',{'id':'qos-cn-note','class':'qos-cn-info','style':'display:none'},[_('qosify reports packets only per class.')]),
-				E('div',{'id':'qos-cn-info'})]),
-			sect(_('DNS Entries'),E('div',{'id':'qos-cn-map'},emP(_('Loading...'))),{'id':'qos-cn-map-sect','style':'display:none'}),
+			E('div',{'id':'qos-cn-tiles','class':'qos-cn-tiles','style':'display:none'}),
+			E('div',{'class':'qos-cn-pair'},[
+				sect([_('Traffic by CAKE Tin'),E('span',{'id':'qos-cn-measure'},[E('label',{'for':'qos-cn-unit'},_('Measure')),
+					E('select',{'id':'qos-cn-unit','class':'cbi-input-select','change':function(ev){self.cnPk=ev.target.value==='packets';self.redrawCounters();}},
+						[E('option',{'value':'bytes'},_('Bytes')),E('option',{'value':'packets'},_('Packets'))])])],E('div',{'id':'qos-cn-tins'},emP(_('Loading...'))),{'id':'qos-cn-tin-sect','style':'display:none'}),
+				sect(_('Traffic by Class'),[E('div',{'id':'qos-cn-msg'}),E('div',{'id':'qos-cn-bars'}),
+					E('p',{'id':'qos-cn-note','class':'qos-cn-info','style':'display:none'},[_('qosify reports packets only per class.')]),
+					E('div',{'id':'qos-cn-info'})])]),
 			sect(_('Traffic by DSCP'),E('div',{'id':'qos-cn-dscp'}),{'id':'qos-cn-dscp-sect','style':'display:none'}),
+			sect(_('DNS Entries'),E('div',{'id':'qos-cn-map'},emP(_('Loading...'))),{'id':'qos-cn-map-sect','style':'display:none'}),
 			E('div',{'class':'cbi-page-actions'},E('button',{'class':'cbi-button cbi-button-negative','id':'qos-btn-cnreset','disabled':'',
 				'click':function(){return self.resetCounters();}},_('Reset counters')))
 		]);
@@ -3762,6 +3764,7 @@ return view.extend({
 		var msg=$('qos-cn-msg'),info=$('qos-cn-info'),
 			nodes=ctx.running&&ctx.stats?this.infoNodes(ctx.stats):null;
 		if($('qos-btn-cnreset'))$('qos-btn-cnreset').disabled=this.readonly||!ctx.running||!ctx.stats;
+		this.fillTiles(ctx);
 		if(!ctx.running){
 			this._cnDns=false;
 			if(info)dom.content(info,'');
@@ -3774,6 +3777,25 @@ return view.extend({
 		if(msg)dom.content(msg,ctx.stats?'':emP(_('get_stats did not answer.')));
 		this.drawBars();
 		if(info)dom.content(info,nodes||'');
+	},
+
+	// The strip above the tables: only what get_stats sent. Bytes are absent on
+	// 1501e09 (24.10, 25.12), which counts packets only, and the cache and map
+	// figures come from master, so a build without them shows fewer tiles.
+	fillTiles:function(ctx){
+		var box=$('qos-cn-tiles'),st=ctx.running?ctx.stats:null,t=[],rows,c,n;
+		if(!box)return;
+		if(st){
+			rows=this.classTotals(st,null);
+			if(rows.bytes!=null)t.push([_('Total traffic'),'%1024.2mB'.format(rows.bytes)]);
+			if(rows.length)t.push([_('Packets'),Number(rows.pk).toLocaleString()]);
+			c=st.dns_cache;
+			n=c?(c.hits||0)+(c.misses||0):0;
+			if(n>0)t.push([_('DNS cache hit rate'),Math.round((c.hits||0)*100/n)+'%']);
+			if(st.ebpf_map_entries!=null)t.push([_('Map entries'),Number(st.ebpf_map_entries).toLocaleString()]);
+		}
+		box.style.display=t.length?'':'none';
+		dom.content(box,t.map(function(x){return E('div',{'class':'qos-cn-tile'},[E('span',{},x[0]),E('strong',{},x[1])]);}));
 	},
 
 	// Rebuilt only when the listing's shape or order changes; otherwise only the
@@ -5804,6 +5826,42 @@ JSEOF
 	padding: .4em var(--qos-pad);
 	border-top: 1px solid var(--qos-ln);
 	background: var(--qos-hd);
+}
+
+/* Four figures above the tables, then the tin and class boxes side by side while
+   they fit. */
+#qos-cn .qos-cn-tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(10em, 1fr));
+	gap: var(--qos-gap);
+	margin-bottom: var(--qos-gap);
+}
+
+#qos-cn .qos-cn-tile {
+	padding: var(--qos-pad);
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+}
+
+#qos-cn .qos-cn-tile span {
+	display: block;
+}
+
+#qos-cn .qos-cn-tile strong {
+	display: block;
+	font-size: 1.6em;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-cn .qos-cn-pair {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 34em), 1fr));
+	gap: 0 var(--qos-gap);
+}
+
+#qos-cn .qos-cn-pair > .cbi-section {
+	min-width: 0;
 }
 
 /* A handful of dynamic entries is usual, so the box fits its rows up to the same height. */
