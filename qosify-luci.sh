@@ -5890,6 +5890,13 @@ JSEOF
 	}
 }
 
+/* Footstrap stacks this table by the width of the page, not of the screen. */
+@container fs-content (max-width: 62rem) {
+	#qos-cfg-sect .table .td:nth-child(n+2) {
+		text-align: left;
+	}
+}
+
 /* Footstrap turns these rows into flex boxes on a narrow screen but leaves the table a
    table, so they would sit in its first column. Only footstrap sets data-layout. */
 @media (max-width: 767px) {
