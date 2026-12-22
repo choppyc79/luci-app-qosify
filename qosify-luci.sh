@@ -5973,8 +5973,8 @@ var STYLE='.qos-ov .label.danger{background-color:var(--error-color-high,#e8210d
 	'.qos-ov .qos-bar{display:flex;justify-content:flex-end;margin-bottom:.5em}'+
 	'.qos-ov .qos-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:.75em}'+
 	'.qos-ov .qos-cap{font-weight:bold;margin:0 0 .35em}'+
-	'.qos-ov .qos-box{border:1px solid var(--border-color-medium,rgba(128,128,128,.35));border-radius:4px}'+
-	'.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td:first-child{width:9em}'+
+	'.qos-ov .qos-box{border:1px solid var(--border-color-medium,rgba(128,128,128,.35));border-radius:4px;overflow:hidden}'+
+	'.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td{padding-inline:10px}.qos-ov .qos-box .td:first-child{width:9em}'+
 	'@container fs-content (max-width:35rem){.qos-ov :where(.tr+.tr)>.td+.td{border-top:0}.qos-ov .qos-box .td:first-child{width:auto}}';
 
 function nul(){return null;}
