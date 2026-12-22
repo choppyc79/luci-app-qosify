@@ -2425,14 +2425,16 @@ return view.extend({
 		var self=this;
 		self.lock();
 		ui.showModal(_('Saving'),[E('p',{},_('Switching the active rule set and reloading qosify...'))]);
+		var written=false;
 		return self.activateRules(name).then(function(){
+			written=true;
 			return self.applyService();
 		}).then(function(){
 			ui.hideModal();
 			notify(_('%s is now the active rule set.').format(name),'info');
 		}).catch(function(e){
 			ui.hideModal();
-			notify(_('Could not switch rule set: %s').format(e),'danger');
+			notify(written?_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e):_('Could not switch rule set: %s').format(e),'danger');
 		}).then(function(){return self.refreshOverview();}).finally(function(){self.unlock();});
 	},
 
@@ -2444,7 +2446,7 @@ return view.extend({
 			_('%s is deleted from the router and cannot be restored. Download it first if you need a copy.').format(RULES_DIR+name),
 			_('Delete'),true).then(function(go){
 			if(!go)return null;
-			var on=true;
+			var on=true,written=false;
 			self.lock();
 			ui.showModal(_('Deleting'),[E('p',{},[_('Deleting %s and reloading qosify...').format(name)])]);
 			// Read now: the Advanced tab is not polled, so the list on screen can be old.
@@ -2455,6 +2457,7 @@ return view.extend({
 			}).then(function(){
 				return callFileDelete(name);
 			}).then(function(){
+				written=true;
 				self.ruleDrafts.delete(name);
 				RULE_COUNTS.delete(name);
 				// applyService() starts a stopped qosify, so not for a file it does not load.
@@ -2464,7 +2467,7 @@ return view.extend({
 				notify(_('%s deleted.').format(name),'info');
 			}).catch(function(e){
 				ui.hideModal();
-				notify(_('Could not delete %s: %s').format(name,e),'danger');
+				notify(written?_('%s was deleted, but qosify could not apply it: %s').format(name,e):_('Could not delete %s: %s').format(name,e),'danger');
 			}).then(function(){return self.refreshOverview();}).finally(function(){self.unlock();});
 		});
 	},
@@ -2559,7 +2562,8 @@ return view.extend({
 				warns.forEach(function(t){notify(t,'warning');});
 			}).catch(function(e){
 				ui.hideModal();
-				notify(_('Upload failed: %s').format(e),'danger');
+				if(e.saved&&e.saved.length===items.length)self.staged.clear();
+				notify(e.saved?e.message:_('Upload failed: %s').format(e),'danger');
 			}).then(function(){
 				return self.refreshAll();
 			}).finally(function(){self.unlock();self.stagedUi();});
@@ -2567,21 +2571,24 @@ return view.extend({
 	},
 
 	// Writes checked [name,text] pairs, the config first, and reloads qosify once.
-	// Resolves with the rule warnings to show.
+	// Resolves with the rule warnings to show. An error after the first write carries
+	// the names already written in e.saved, and its message says so.
 	writeFiles:function(list){
-		var self=this,warns=[],config=false;
+		var self=this,warns=[],done=[],config=false;
 		return list.reduce(function(p,it){
 			return p.then(function(){
 				var name=it[0],d=it[1];
 				if(name==='qosify'){
 					config=true;
 					return callUciRevert('qosify').then(function(){return restoreConfig('qosify',d);}).then(function(){
+						done.push(name);
 						uci.unload('qosify');
 						return uci.load('qosify');
 					});
 				}
 				ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
 				return restoreConfig(name,d).then(function(){
+					done.push(name);
 					self.ruleDrafts.delete(name);
 					RULE_COUNTS.delete(name);
 				});
@@ -2596,7 +2603,11 @@ return view.extend({
 		}).then(function(index){
 			var a=activeRuleNames(index);
 			if(!a||list.some(function(it){return a.indexOf(it[0])>=0;}))return self.applyService();
-		}).then(function(){return warns;});
+		}).then(function(){return warns;}).catch(function(e){
+			if(!done.length)throw e;
+			var msg=done.length<list.length?_('%s was saved but the rest was not, and qosify was not reloaded: %s'):_('%s was saved, but qosify could not apply it: %s');
+			throw Object.assign(new Error(msg.format(done.map(configPath).join(', '),e.message||e),{cause:e}),{saved:done});
+		});
 	},
 
 	// A backup .zip holds etc/config/qosify and etc/qosify/*.conf, maybe under a
@@ -2660,7 +2671,7 @@ return view.extend({
 		}
 		catch(e){
 			ui.hideModal();
-			notify(_('Restore failed: %s').format(e.message||e),'danger');
+			notify(e.saved?e.message:_('Restore failed: %s').format(e.message||e),'danger');
 		}
 		try{await self.refreshAll();}
 		finally{self.unlock();}
