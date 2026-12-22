@@ -4,8 +4,10 @@ name: Source branch
 # Contributors open their PRs against dev (see CONTRIBUTING.md).
 
 on:
+  # A changed base branch is an edit, and the new base is dev.
   pull_request:
-    branches: [main]
+    branches: [main, dev]
+    types: [opened, synchronize, reopened, edited]
 
 permissions: {}
 
@@ -16,10 +18,15 @@ jobs:
     steps:
       - name: PRs into main must come from dev
         env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           THIS_REPO: ${{ github.repository }}
         run: |
+          if [ "$BASE_REF" = dev ]; then
+            echo "OK: PR into dev"
+            exit 0
+          fi
           if [ "$HEAD_REPO" = "$THIS_REPO" ] && [ "$HEAD_REF" = dev ]; then
             echo "OK: dev -> main"
             exit 0
