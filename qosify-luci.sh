@@ -1116,25 +1116,25 @@ function countRules(text){
 }
 
 // ubusd drops a client whose message passes 1 MiB, and dump has 100-120 bytes for every
-// port of a range. DYN_PORTS counts the ports added over ubus, which no file shows, and
+// port of a range. DYN_PORTS holds the ports added over ubus, which no file shows, and
 // RULE_INDEX is the last file list that was read, for when a later one fails.
-var DUMP_PORTS=7000,DYN_PORTS=0,DYN_PID=0,RULE_INDEX=null;
-// A restart drops the added entries, so a new pid starts their count again.
+var DUMP_PORTS=7000,DYN_PORTS=new Set(),DYN_HUNG=false,DYN_PID=0,RULE_INDEX=null;
+// A restart drops the added entries, so a new pid starts with none.
 function runSeen(r){
 	var pid=runPid(r);
-	if(pid&&pid!==DYN_PID){if(DYN_PID)DYN_PORTS=0;DYN_PID=pid;}
+	if(pid&&pid!==DYN_PID){if(DYN_PID){DYN_PORTS=new Set();DYN_HUNG=false;}DYN_PID=pid;}
 	return isRunning(r);
 }
 // The dump, or null when it did not answer. A reply corrects DYN_PORTS, as a port may have
-// been added twice, removed or have expired. A dump that hangs was over the limit, from ports
+// been removed or have expired. A dump that hangs was over the limit, from ports
 // added before this page was loaded, and is not asked for again.
 function askDump(){
 	var n=DYN_PORTS,t=performance.now();
 	return callQosifyDump().then(function(r){
-		if(DYN_PORTS===n)DYN_PORTS=(r.entries||[]).filter(function(e){return e&&e.user&&!e.file&&/_port$/.test(e.type);}).length;
+		if(DYN_PORTS===n)DYN_PORTS=new Set((r.entries||[]).filter(function(e){return e&&e.user&&!e.file&&/_port$/.test(e.type);}).map(function(e){return e.type+e.addr;}));
 		return r;
 	},function(){
-		if(performance.now()-t>10000)DYN_PORTS=DUMP_PORTS+1;
+		if(performance.now()-t>10000)DYN_HUNG=true;
 		return null;
 	});
 }
@@ -1145,10 +1145,10 @@ function countPorts(text){
 	},0);
 }
 function dumpFits(index){
-	return ((index||RULE_INDEX||{}).files||[]).reduce(function(n,f){
+	return !DYN_HUNG&&((index||RULE_INDEX||{}).files||[]).reduce(function(n,f){
 		var c=f.loaded===false?null:RULE_COUNTS.get(f.name);
 		return n+(c?c.ports:0);
-	},DYN_PORTS)<=DUMP_PORTS;
+	},DYN_PORTS.size)<=DUMP_PORTS;
 }
 
 // Cached entry and port count per rules file, keyed by name; refreshed when size or mtime change.
@@ -2456,7 +2456,11 @@ return view.extend({
 		self.lock();
 		return callQosifyAdd.apply(null,[($('qdy-prio').checked?'+':'')+c,t?+t:undefined].concat(dynArgs(k,v))).then(function(){
 			if(trim($('qdy-val').value)===v)$('qdy-val').value='';
-			if(/_port$/.test(k))DYN_PORTS+=countPorts('udp:'+v+' ');
+			if(/_port$/.test(k)){
+				var q=v.split('-').map(dscpNum);
+				DYN_PORTS=new Set(DYN_PORTS);
+				for(var i=q[0];i<=q[q.length-1];i++)DYN_PORTS.add(k+i);
+			}
 			notify(_('Entry added.'),'info');
 		},function(e){notify(_('Add failed: %s').format(e),'danger');}).finally(function(){self.unlock();return self.refreshDyn(true);});
 	},
