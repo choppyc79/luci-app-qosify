@@ -3575,7 +3575,8 @@ return view.extend({
 				return self.pushConfig();
 			});
 		if(action==='stop')
-			p=p.then(function(){return self.waitForStopped(4000);}).then(function(down){
+			// procd kills a hung qosify after 5 s, and only then can cleanup run.
+			p=p.then(function(){return self.waitForStopped(7000);}).then(function(down){
 				if(down==null)throw new Error(_('rpcd is not answering for qosify, so the service state is unknown.'));
 				if(!down)throw new Error(_('qosify is still running — leaving the qdiscs alone'));
 				return fs.exec('/usr/share/qosify-luci/cleanup',[]).then(function(r){
@@ -3755,7 +3756,7 @@ return view.extend({
 				busyModal(_('Saving'),[E('p',{},_('Stopping qosify and clearing the config...'))]);
 				// The file is emptied last: cleanup reads the device list from it.
 				return callRcInit('qosify','stop').then(function(){
-					return self.waitForStopped(4000);
+					return self.waitForStopped(7000);
 				}).then(function(down){
 					// cleanup deletes the root and clsact qdiscs and the ifb devices, so
 					// it only runs once the daemon is confirmed down -- the same guard
