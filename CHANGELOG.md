@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.54 — 2026-12-22
+
+- **Live**: Packets per class no longer shows its key above the graph. Hover over the graph, or tap it on a phone, for
+  the class names and their rates. The readout stays inside its box and on a phone it stays up until the next tap.
+
 ## v3.2.53 — 2026-12-22
 
 - **Live**: Share by tin and class is one list, with a shaded row per tin and bars for its classes, like the old
