@@ -4372,12 +4372,11 @@ return view.extend({
 		var self=this;
 		if(self.currentTab!=='st'||self._st)return Promise.resolve();
 		self._st=true;
-		var ex=self.readonly?Promise.resolve(null):L.resolveDefault(fs.exec('/usr/sbin/qosify-status',[]),null);
 		return callServiceList('qosify').catch(function(){return null;}).then(function(d){
 			var ctx={running:d?isRunning(d):null,qstatus:self.readonly?'':null};
 			var stb=$('qos-st-body');
 			if(stb)self.fillStatus(stb,ctx);
-			return ex.then(function(r){
+			return (self.readonly||ctx.running===false?Promise.resolve(null):L.resolveDefault(fs.exec('/usr/sbin/qosify-status',[]),null)).then(function(r){
 				ctx.qstatus=self.readonly?'':((r&&r.stdout)||'');
 				if(stb)self.fillStatus(stb,ctx);
 			});
