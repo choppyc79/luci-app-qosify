@@ -219,7 +219,7 @@ refresh interval while the tab is open.
   upload (egress) and download (ingress), with the total inside and each tin's figure, share and
   drops beside it; hover a row for its ECN marks. Interfaces running the same mode are added
   together.
-- **Traffic by Class** — what qosify classified since the last reload, grouped by the CAKE tin
+- **Traffic by Class** — what qosify classified, grouped by the CAKE tin
   each class's egress codepoint lands in: a row per tin with its total, and under it a row per
   class, busiest first, with its codepoint and a bar. Only tins and classes with traffic are
   listed. qosify counts a class before flow detection moves some of its flows to `dscp_prio` or
@@ -235,8 +235,12 @@ refresh interval while the tab is open.
   really leave the classifier with, flow detection included. Only on snapshots.
 - **Reset counters** — `get_stats` with `reset`; the CAKE tin counters belong to `tc` and are kept.
 
-The class and tin views count different things and are not expected to match: qosify counts
-both directions since its last reload, CAKE each direction since its qdisc was created. While
+The class and tin views count different things and are not expected to match. qosify counts both
+directions: your classes since the config was last applied (Save & Apply, Reload or a restart), DSCP
+and DNS since qosify started. `tcp_default` and `udp_default` differ while their default is unset or a
+codepoint: Reload Rules zeroes them, and applying the config keeps them if it is unset or `CS0`. The
+last reload time is that of the last start or Reload Rules, not the start of these figures. **Reset
+counters** starts them all together. CAKE counts each direction since its qdisc was created. While
 qosify is stopped the tab is cleared rather than showing stale numbers.
 
 ### Advanced
