@@ -400,7 +400,12 @@ install_acl() {
 			},
 			"uci": [ "qosify" ],
 			"file": {
-				"/etc/init.d/qosify": [ "exec" ],
+				"/etc/init.d/qosify start": [ "exec" ],
+				"/etc/init.d/qosify stop": [ "exec" ],
+				"/etc/init.d/qosify restart": [ "exec" ],
+				"/etc/init.d/qosify reload": [ "exec" ],
+				"/etc/init.d/qosify enable": [ "exec" ],
+				"/etc/init.d/qosify disable": [ "exec" ],
 				"/usr/sbin/qosify-status": [ "exec" ],
 				"/usr/share/qosify-luci/cleanup": [ "exec" ]
 			}
