@@ -1483,6 +1483,10 @@ function cfgLint(secs){
 			['dscp_prio','dscp_bulk'].forEach(function(k){
 				if(s[k]!=null&&s[k]!==''&&!dscpOk(s[k],cls))w.push({t:_('%s: %s "%s" is not a class, codepoint or 0-63 — qosify turns off dscp_prio and dscp_bulk detection for this class').format(n,k,s[k])});
 			});
+			// An unset dscp_bulk or dscp_prio is 0xff, which no class slot matches.
+			[['bulk_trigger_pps','dscp_bulk'],['prio_max_avg_pkt_len','dscp_prio']].forEach(function(p){
+				if(+s[p[0]]>0&&!s[p[1]])w.push({t:_('%s: %s is set without %s — qosify then leaves matching packets unmarked').format(n,p[0],p[1])});
+			});
 		}
 	});
 	return w;
