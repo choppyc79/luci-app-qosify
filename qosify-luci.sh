@@ -5363,6 +5363,13 @@ JSEOF
 	margin-bottom: 0;
 }
 
+/* Between a phone and about 900px the four buttons need more than the box has. */
+@media (min-width: 601px) and (max-width: 920px) {
+	#qos-ad-files {
+		overflow-x: auto;
+	}
+}
+
 #qos-ad-bk .qos-facts {
 	display: inline-flex;
 	gap: .4em;
