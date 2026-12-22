@@ -8,10 +8,16 @@ PR numbers are on openwrt/luci.
 - **Layout**: Every section on every tab is the same box, with its title in a shaded bar and its buttons in a footer.
   Rows, labels, table headings, hints and pills have one size and spacing. The Status page card matches.
 - **Counters**: Download and Upload are two boxes side by side with a total each, then classes beside codepoints. A
-  list of more than eight rows, as with many classes, scrolls in its box and keeps its headings and total in view.
+  list of more than ten rows, as with many classes, scrolls in its box and keeps its headings and total in view.
 - **Counters**: On 24.10 and 25.12, where qosify counts no bytes, the figures on top show the downloaded and uploaded
   totals from CAKE. Measure and Reset counters are at the top.
-- **Advanced**: Maintenance and Defaults sit side by side.
+- **Overview**: The quick settings hints sit at the end of each row, and only the CAKE options on More get a wide box.
+  The Counters box has no heading row, and a small share is no longer shown as 0%.
+- **Config** and **Rules**: Revert replaces Clear. It drops your edits and loads the saved file again. An empty config
+  is no longer saved, as it stopped qosify, and a rules file without any rules asks first.
+- **Live**: The current figures are beside the names in the title instead of at the ends of the lines.
+- **Status**: Only the `qosify-status` output, fitted to its box.
+- **Advanced**: Shorter notes and more room, with Maintenance and Defaults side by side.
 - **Material**: Tables line up with their headings, and there is space under the tab bar.
 
 ## v3.2.48 — 2026-12-22
