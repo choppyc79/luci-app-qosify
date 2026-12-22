@@ -5325,6 +5325,8 @@ migrate_pkg() {
 		return 1
 	fi
 	if [ -f "$VIEW_DIR/main.js" ] && [ -f "$VIEW_DIR/qosify.css" ]; then
+		# A package without its own keep list would lose the extra rules files.
+		[ -f /lib/upgrade/keep.d/luci-app-qosify ] || keep_path "$CONFIG_DIR"
 		restart_luci_services
 		logger -t qosify-luci "migrated to luci-app-qosify package"
 		echo "[OK] Migrated — the package owns the app files now"

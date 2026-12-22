@@ -279,7 +279,8 @@ call. `/etc/init.d/rpcd reload` usually clears it, without logging anyone out.
 device that still carries qosify's filters. Another shaper such as SQM on the same device is left alone.
 
 **Sysupgrade** — the installer lists its files and `/etc/qosify` in `/lib/upgrade/keep.d/luci-app-qosify`,
-so the app and every mapping file survive sysupgrade, attended sysupgrade and owut.
+so the app and every mapping file survive sysupgrade, attended sysupgrade and owut. The package lists
+only `/etc/qosify` there, which keeps your mapping files.
 
 ## Custom firmware
 
@@ -321,7 +322,7 @@ Translations are done on Weblate and ship as
 | `/usr/share/rpcd/acl.d/luci-app-qosify.json` | Access rights |
 | `/usr/share/rpcd/ucode/qosify-files` | Config file RPC |
 | `/usr/share/qosify-luci/` | Default configs and the cleanup helper |
-| `/lib/upgrade/keep.d/luci-app-qosify` | Sysupgrade keep list (installer only) |
+| `/lib/upgrade/keep.d/luci-app-qosify` | Sysupgrade keep list (the package lists only `/etc/qosify`) |
 
 ## Credits
 

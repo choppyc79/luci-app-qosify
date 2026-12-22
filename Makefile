@@ -55,11 +55,14 @@ define Build/Compile
 		install_status >/dev/null )
 endef
 
+# The keep.d file is for the user's rules files: qosify's own conffiles only
+# cover 00-defaults.conf.
 define Package/luci-app-qosify/install
 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d $(1)/usr/share/rpcd/acl.d \
 		$(1)/usr/share/rpcd/ucode \
 		$(1)/usr/share/qosify-luci $(1)/www/luci-static/resources/view/qosify \
-		$(1)/www/luci-static/resources/view/status/include
+		$(1)/www/luci-static/resources/view/status/include \
+		$(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/luci/menu.d/luci-app-qosify.json $(1)/usr/share/luci/menu.d/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/rpcd/acl.d/luci-app-qosify.json $(1)/usr/share/rpcd/acl.d/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/rpcd/ucode/qosify-files $(1)/usr/share/rpcd/ucode/
@@ -70,6 +73,7 @@ define Package/luci-app-qosify/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/www/luci-static/resources/view/qosify/zip.js $(1)/www/luci-static/resources/view/qosify/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/www/luci-static/resources/view/qosify/qosify.css $(1)/www/luci-static/resources/view/qosify/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/www/luci-static/resources/view/status/include/75_qosify.js $(1)/www/luci-static/resources/view/status/include/
+	echo /etc/qosify > $(1)/lib/upgrade/keep.d/luci-app-qosify
 endef
 
 define Package/luci-app-qosify/postinst
