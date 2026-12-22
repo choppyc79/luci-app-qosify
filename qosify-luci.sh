@@ -3072,6 +3072,8 @@ return view.extend({
 					self._mapAll=!self._mapAll;
 					self._mapSig=null;
 					self.fillMap(self._mapDump,self._cnStats&&self._cnStats.dns);
+					var b=$('qos-cn-map-more');
+					if(b)b.focus();
 				}},self._mapAll?_('Show top %d').format(MAP_TOP):_('Show all')):''])]);
 	},
 
