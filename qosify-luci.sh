@@ -3227,7 +3227,8 @@ return view.extend({
 	},
 
 	// qosify-status, as the Status tab prints it: tc -s qdisc for each shaped
-	// direction, root cake or cake_mq, under an egress or ingress status: line.
+	// direction, under an egress or ingress status: line. The 25.12 script asks for
+	// the root qdisc only, and a cake_mq root has no tins: its children keep them.
 	// q_cake.c prints a column per tin in tin_order, lowest priority first, so a
 	// column is a TIN_COLORS index; rows are reversed to put the highest priority
 	// tin first, as the class bars are. Qdiscs of one direction running the same
@@ -3415,7 +3416,9 @@ return view.extend({
 		this._tinOk=this._tins.length>0;
 		if(!this._tinOk){
 			box.qosGroups=null;
-			dom.content(box,emP(this.readonly?_('Requires write access.'):r&&r.stdout?_('No CAKE tin statistics.'):_('No output.')));
+			dom.content(box,emP(this.readonly?_('Requires write access.'):
+				r&&/^qdisc cake_mq /m.test(r.stdout)?_('cake_mq keeps its tin counters per queue and qosify-status prints only the total.'):
+				r&&r.stdout?_('No CAKE tin statistics.'):_('No output.')));
 			return;
 		}
 		this.drawTins();
