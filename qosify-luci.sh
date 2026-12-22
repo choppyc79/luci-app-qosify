@@ -866,6 +866,8 @@ var CLASS_MAX=16;
 // added it with qosify b3ee50e, which also takes port 65535 (1501e09 and beeb87e stop at 65534).
 var MQ_OK=null;
 function portMax(){return MQ_OK?65535:65534;}
+// Before c698349 qosify masks the + flag out before it tests it; b3ee50e has the fix.
+function plusHelp(){return _('Only override the DSCP value if it is zero')+(MQ_OK===false?' '+_('(this qosify build does not honour the +)'):'');}
 // cmd_add_qdisc() only attaches cake_mq where /sys/class/net/<dev>/queues has more
 // than one tx (egress) or rx (ingress, the ifb) queue, so a single-queue device
 // such as pppoe-wan gets plain cake. MQ_DEV is that device for the quick settings
@@ -2359,7 +2361,7 @@ return view.extend({
 		});
 		var qarCls=E('select',{'class':'cbi-input-select','id':'qar-cls','aria-label':'dscp'},this.getClasses().map(function(c){return E('option',{'value':c.name},[clsOpt(c)]);}));
 		var qr=[[_('match'),5,qarType],['',8,E('input',{'type':'text','class':'cbi-input-text','id':'qar-val','aria-label':_('value'),'placeholder':_('e.g. %s').format('4500')})],
-			['dscp',6,qarCls],['+',1,E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qar-prio','aria-label':_('Only override the DSCP value if it is zero')})],
+			['dscp',6,qarCls],['+',1,E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qar-prio','aria-label':plusHelp(),'title':plusHelp()})],
 			['',2,E('button',{'id':'qos-rule-add','class':'cbi-button cbi-button-add','click':function(){return self.qarAdd();}},_('Add'))]];
 		// Two folds side by side in look: Quick Add writes the rules file, Dynamic
 		// Entries the running daemon; the line under each title says which.
@@ -2376,7 +2378,7 @@ return view.extend({
 				['dns:/<regex>',_('POSIX.2 extended regular expression for matching hostnames. For every dns: form qosify reads the DNS replies on the shaped device and the lookups dnsmasq reports; names resolved over DoH or DoT past the router are not seen.')],
 				['dns_c:...',_('Meant to match cname entries only; qosify up to 143d71d loads it like dns:...')],
 				['dns_q:...',_('Same as dns:... (accepted by qosify, but not in its README)')],
-				['+<dscp>',_('Only override the DSCP value if it is zero')]
+				['+<dscp>',plusHelp()]
 			]),
 			this.classRef('qos-cls-ru')])
 		],false),this.dynSect()]));
@@ -2410,7 +2412,7 @@ return view.extend({
 		var qr=[['match',4,E('select',{'class':'cbi-input-select','id':'qdy-type','aria-label':_('match')},DYN_KEYS.map(function(k){return E('option',{'value':k},k);}))],
 			['',8,E('input',{'type':'text','class':'cbi-input-text','id':'qdy-val','aria-label':_('value'),'placeholder':_('e.g. %s').format('1.1.1.1')})],
 			['dscp',5,E('select',{'class':'cbi-input-select','id':'qdy-dscp','aria-label':'dscp'},this.getClasses().map(function(c){return c.name;}).concat(dscpList()).map(function(o){return E('option',{'value':o},[o]);}))],
-			['+',1,E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qdy-prio','aria-label':_('Only override the DSCP value if it is zero')})],
+			['+',1,E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qdy-prio','aria-label':plusHelp(),'title':plusHelp()})],
 			['timeout',4,E('input',{'type':'number','min':'-1','max':INTMAX.timeout,'class':'cbi-input-text','id':'qdy-tmo','aria-label':'timeout','placeholder':d.timeout||'3600'})],
 			['',2,E('button',{'class':'cbi-button cbi-button-add','click':function(){return self.dynAdd();}},_('Add'))]];
 		var f=fold('qos-dyn-sect',_('Dynamic Entries'),[
