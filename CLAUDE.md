@@ -12,8 +12,8 @@ Rules for every Claude Code session on this repo, cloud or local.
 ## Layout
 
 - `qosify-luci.sh` is the installer and the app. `VERSION=` is on line 3. The package files are heredocs in it:
-  `00-defaults.conf`, the `qosify` UCI template, `cleanup`, the menu, ACL and rpcd files, `main.js` (`JSEOF`)
-  and `qosify.css` (`CSSEOF`).
+  `00-defaults.conf`, the `qosify` UCI template, `cleanup`, the menu, ACL and rpcd files, `zip.js`, `main.js` and
+  the Status page card `75_qosify.js` (all three `JSEOF`), and `qosify.css` (`CSSEOF`).
 - `.github/scripts/extract.sh` pulls those files out the way the package `Makefile` does.
 - `Makefile` builds the package from the installer (see Package feed).
 - Installer-only, never upstream: the `?v=@VERSION@` cache-bust on the CSS link, the app files in keep.d (the
