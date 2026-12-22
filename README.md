@@ -228,29 +228,28 @@ refresh interval while the tab is open.
 
 ### Counters
 
-**Measure**, at the top, picks bytes or packets for the donuts, bars and shares.
+Tables only; the graphs are on the Live tab. The figures on top are the traffic and packets
+qosify classified, the DNS cache hit rate and the map entries, each only when qosify reports it.
+**Measure** picks whether shares and order go by bytes or packets.
 
-- **Traffic by CAKE Tin** — CAKE's own counters from `qosify-status`: a donut per direction, upload
-  (egress) and download (ingress), with the total inside and each tin's figure, share and drops
-  beside it; hover a row for its ECN marks. Interfaces running the same mode are added together. A
-  direction on `cake_mq` is missing: its tin counters are per queue and `qosify-status` prints only
-  the total.
-- **Traffic by Class** — what qosify classified, grouped by the CAKE tin each class's egress
-  codepoint lands in: a row per tin with its total, and under it a row per class, busiest first,
-  with its codepoint and a bar. Only tins and classes with traffic are listed. qosify counts a class
-  before flow detection moves some of its flows to `dscp_prio` or `dscp_bulk`, so such a class is
-  counted in full under its own tin; Traffic by DSCP shows where those flows leave. qosify's
-  `tcp_default`/`udp_default` count as classes unless the default names one, and are placed as CS0:
-  a codepoint there marks nothing. With interfaces in different modes it shows a bar per class
-  instead, and on a phone the bars are left out. Under it, one `get_stats` line with the map
-  entries, last reload and DNS cache (snapshots only). On 24.10 and 25.12 qosify reports packets
-  only per class, so the figures stay in packets there, with a note when Bytes is picked.
-- **DNS Entries** — hits and traffic per `dns:` rule, with a bar each, most traffic first. Only on
-  snapshots (qosify `beeb87e`); on 24.10 and 25.12 the running qosify does not report them. When the
-  active rules cover more than 7000 ports, only rules with traffic are listed, because `dump` cannot
-  answer.
+- **Traffic by CAKE Tin** — CAKE's own counters from `qosify-status`: for upload (egress) and
+  download (ingress) the total, then each tin's packets, bytes, share, average delay and drops;
+  hover a row for its ECN marks. Interfaces running the same mode are added together, with the
+  longest delay kept. A direction on `cake_mq` is missing: its tin counters are per queue and
+  `qosify-status` prints only the total.
+- **Traffic by Class** — what qosify classified, a row per class with traffic, busiest first, with
+  its codepoint and a total. qosify counts a class before flow detection moves some of its flows to
+  `dscp_prio` or `dscp_bulk`, so such a class is counted in full here; Traffic by DSCP shows where
+  those flows leave. qosify's `tcp_default`/`udp_default` count as classes unless the default names
+  one, and are shown as CS0: a codepoint there marks nothing. Under it, one `get_stats` line with the
+  last reload and DNS cache (snapshots only). On 24.10 and 25.12 qosify reports packets only per
+  class, so the shares stay in packets there, with a note when Bytes is picked.
 - **Traffic by DSCP** — traffic per DSCP codepoint from `get_stats`: the codepoints packets
   really leave the classifier with, flow detection included. Only on snapshots.
+- **DNS Entries** — hits and traffic per `dns:` rule, most traffic first: the top 5, and with
+  **Show all** the full list in a box that scrolls. Only on snapshots (qosify `beeb87e`); on 24.10
+  and 25.12 the running qosify does not report them. When the active rules cover more than 7000
+  ports, only rules with traffic are listed, because `dump` cannot answer.
 - **Reset counters** — `get_stats` with `reset`; the CAKE tin counters belong to `tc` and are kept.
 
 The class and tin views count different things and are not expected to match. qosify counts both
