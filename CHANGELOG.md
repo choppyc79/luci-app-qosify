@@ -3,6 +3,11 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.2.42 — 2026-12-22
+
+- **Status page**: The active pill in the qosify card's interface box keeps its normal size instead of
+  stretching across the box.
+
 ## v3.2.41 — 2026-12-22
 
 - **Overview**: The Service table is now two boxes side by side, **Service** (status, uptime, autostart) and
