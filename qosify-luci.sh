@@ -5883,6 +5883,13 @@ JSEOF
 	}
 }
 
+/* Footstrap stacks label over value here, so the label takes the full width. */
+@container fs-content (max-width: 35rem) {
+	.qos-svc-tbl .td:first-child {
+		width: auto;
+	}
+}
+
 /* Footstrap turns these rows into flex boxes on a narrow screen but leaves the table a
    table, so they would sit in its first column. Only footstrap sets data-layout. */
 @media (max-width: 767px) {
@@ -5941,7 +5948,7 @@ var STYLE='.qos-ov .label.danger{background-color:var(--error-color-high,#e8210d
 	'.qos-ov .qos-cap{font-weight:bold;margin:0 0 .35em}'+
 	'.qos-ov .qos-box{border:1px solid var(--border-color-medium,rgba(128,128,128,.35));border-radius:4px}'+
 	'.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td:first-child{width:9em}'+
-	'@container fs-content (max-width:35rem){.qos-ov :where(.tr+.tr)>.td+.td{border-top:0}}';
+	'@container fs-content (max-width:35rem){.qos-ov :where(.tr+.tr)>.td+.td{border-top:0}.qos-ov .qos-box .td:first-child{width:auto}}';
 
 function nul(){return null;}
 function tx(v){return typeof v==='string'?[v]:v;}
