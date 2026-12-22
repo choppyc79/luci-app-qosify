@@ -1427,6 +1427,9 @@ function ruleWarn(txt,names){
 var TCV=/^[A-Za-z0-9._ -]*$/;
 // The integer keys go through jshn's atoll(), which keeps only leading digits.
 var INTK=['timeout','prio_max_avg_pkt_len','bulk_trigger_pps','bulk_trigger_timeout'];
+// qosify keeps the flow keys in 8 and 16 bits, and qosify_map_gc() multiplies timeout
+// by 1000 in an int.
+var INTMAX={timeout:2147483,prio_max_avg_pkt_len:65535,bulk_trigger_pps:65535,bulk_trigger_timeout:255};
 function cfgLint(secs){
 	var w=[],cls=[],al=[],val=Object.create(null),nc=0;
 	secs.forEach(function(s){
@@ -1451,6 +1454,8 @@ function cfgLint(secs){
 		(s['.bad']||[]).forEach(function(k){w.push({hard:true,t:_('%s: "%s" is refused by uci or cannot be checked — use config, option or list, names of letters, digits and _ not shared by two section types, and one plain or fully quoted value with no backslash').format(n,k)});});
 		if(t==='defaults'||t==='class'||t==='alias')INTK.forEach(function(k){
 			if(s[k]!=null&&s[k]!==''&&!/^\d+$/.test(String(s[k])))w.push({t:_('%s: %s "%s" is not a whole number — qosify.init passes it through atoll(), which keeps only the leading digits').format(n,k,s[k])});
+			else if(+s[k]>INTMAX[k])w.push({t:k==='timeout'?_('%s: timeout %s is above %d — the timer in qosify overflows and the daemon can hang').format(n,s[k],INTMAX[k]):
+				_('%s: %s %s is above %d, the most qosify can hold — it is cut to a different value or ignored').format(n,k,s[k],INTMAX[k])});
 		});
 		if(t==='interface'||t==='device'){
 			['bandwidth_up','bandwidth_down','bandwidth','mode','ingress_options','egress_options','options','overhead','overhead_encap','overhead_mpu'].forEach(function(k){
@@ -2304,7 +2309,7 @@ return view.extend({
 		var self=this,k=$('qdy-type').value,v=trim($('qdy-val').value),c=$('qdy-dscp').value,t=trim($('qdy-tmo').value);
 		var ok=k==='ipv4'?ip4Ok(v):k==='ipv6'?ip6Ok(v):k==='dns'?/^\S+$/.test(v):portOk(v);
 		if(!ok){notify(_('"%s" is not a value qosify accepts for %s.').format(v,k),'danger');return;}
-		if(t&&!(/^\d+$/.test(t)&&+t>0)){notify(_('timeout must be a whole number of seconds above 0.'),'danger');return;}
+		if(t&&!(/^\d+$/.test(t)&&+t>0&&+t<=INTMAX.timeout)){notify(_('timeout must be 1 to %d seconds.').format(INTMAX.timeout),'danger');return;}
 		if(!c){notify(_('No classes defined. Add classes in the Config tab first.'),'danger');return;}
 		self.lock();
 		return callQosifyAdd.apply(null,[($('qdy-prio').checked?'+':'')+c,t?+t:undefined].concat(dynArgs(k,v))).then(function(){
