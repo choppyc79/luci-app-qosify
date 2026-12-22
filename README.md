@@ -299,14 +299,17 @@ only `/etc/qosify` there, which keeps your mapping files.
 ## Custom firmware
 
 **ImageBuilder:** add `qosify rpcd-mod-ucode ucode-mod-fs ucode-mod-uci` to your package list, put
-the installer in `files/root/`, and add
+the installer at `files/usr/share/qosify-luci.sh`, and add
 `files/etc/uci-defaults/99-qosify-luci`:
 
 ```
 #!/bin/sh
-sh /root/qosify-luci.sh files
+sh /usr/share/qosify-luci.sh files
 exit 0
 ```
+
+This README used to put it in `files/root/`. Move it if you did that: sysupgrade restores the old
+`/root/qosify-luci.sh` over the one in the new image, so the app never gets updated.
 
 **SDK / buildroot:** put this repo at `package/luci-app-qosify/` and run
 `make package/luci-app-qosify/compile`. The `Makefile` builds the package from the installer and
