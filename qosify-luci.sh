@@ -1003,7 +1003,7 @@ function configData(text){
 	return btoa(binary);
 }
 function readConfigText(name){
-	return readConfig(name).then(function(file){return configText(file.data);});
+	return readConfig(name).then(function(file){return configText(file.data).replace(/\r\n/g,'\n');});
 }
 function restoreConfig(name,text){
 	return callFileRestore(name,configData(text)).then(function(result){
