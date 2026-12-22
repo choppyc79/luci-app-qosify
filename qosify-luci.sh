@@ -5255,7 +5255,7 @@ install_all() {
 	not_pkg
 	clean_legacy
 	install_deps
-	official_note
+	official_note "sh /root/qosify-luci.sh migrate"
 	install_templates
 	install_defaults
 	install_menu
@@ -5302,7 +5302,23 @@ migrate_pkg() {
 	# Run again after a migration, the removal below would delete the package's
 	# own files and the add would find nothing to do.
 	if pkg_installed; then
-		echo "[OK] luci-app-qosify is already installed as a package; nothing to migrate"
+		if ! grep -q "^$VIEW_DIR/" /lib/upgrade/keep.d/luci-app-qosify 2>/dev/null; then
+			echo "[OK] luci-app-qosify is already installed as a package; nothing to migrate"
+			return 0
+		fi
+		# `apk add` over a script install leaves the script's keep list, and every
+		# sysupgrade then puts the old app files back.
+		rm -f /lib/upgrade/keep.d/luci-app-qosify
+		if command -v apk >/dev/null 2>&1; then
+			apk update >/dev/null 2>&1
+			apk fix luci-app-qosify
+		else
+			opkg update >/dev/null 2>&1
+			opkg install --force-reinstall luci-app-qosify
+		fi
+		[ -f /lib/upgrade/keep.d/luci-app-qosify ] || keep_path "$CONFIG_DIR"
+		restart_luci_services
+		echo "[OK] sysupgrade no longer restores the script install's app files"
 		return 0
 	fi
 	echo "[*] Removing script-installed app files (configs preserved)..."
@@ -5359,13 +5375,14 @@ apk_pkg() {
 	fi
 }
 
-# The next releases ship luci-app-qosify in the official feed. Only a note,
-# so the installer and the early-access feed keep working as before.
+# The next releases ship luci-app-qosify in the official feed. Only a note with
+# the command $1, so the installer and the early-access feed keep working as
+# before.
 official_note() {
 	command -v apk >/dev/null 2>&1 || return 0
 	apk policy luci-app-qosify 2>/dev/null | grep -E '^    https?://' |
 		grep -vq "$FEED_URL/" || return 0
-	echo "[*] Your release's own feed has luci-app-qosify. To use it instead, run: apk add luci-app-qosify"
+	echo "[*] Your release's own feed has luci-app-qosify. To use it instead, run: $1"
 }
 
 fetch() {
@@ -5433,7 +5450,7 @@ feed_switch() {
 	echo "[*] Installing luci-app-qosify from the $1 feed..."
 	if command -v apk >/dev/null 2>&1; then
 		apk update >/dev/null 2>&1
-		official_note
+		official_note "apk add luci-app-qosify"
 		apk add -u "$(apk_pkg)" || exit 1
 	else
 		opkg update >/dev/null 2>&1

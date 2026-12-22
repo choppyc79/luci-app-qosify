@@ -21,7 +21,8 @@ The shipped config has QoS disabled, so nothing is shaped until you do this.
 
 ## Install
 
-On snapshots, install the package: `apk add luci-app-qosify`.
+On snapshots, install the package: `apk add luci-app-qosify`. If you used the installer before, run
+`sh /root/qosify-luci.sh migrate` instead.
 
 On 24.10, 25.12 or any other build, use the installer:
 
@@ -65,6 +66,8 @@ echo "src/gz qosify_luci https://choppyc79.github.io/luci-app-qosify/stable/ipk"
 opkg update && opkg install luci-app-qosify
 ```
 
+If you used the installer before, run `sh /root/qosify-luci.sh migrate` in place of the last line.
+
 ### Switching feeds
 
 The installer can set the feed for you, on apk and opkg. It adds the key, keeps a single
@@ -94,7 +97,7 @@ apk and opkg do not install an older version, so after moving to `stable` you ke
 | `files` | Write the app files only — no packages, no restarts (for ImageBuilder) |
 | `reset` | Put both config files back to qosify defaults and restart qosify |
 | `uninstall` | Remove the app, qosify and both configs, plus the `clsact` and `ifb-dns` qosify leaves behind |
-| `migrate` | Switch to the `luci-app-qosify` package, keeping both config files; restores the script install if the package is not available |
+| `migrate` | Switch to the `luci-app-qosify` package, keeping both config files; restores the script install if the package is not available. If the package was added over a script install, clear what the script left |
 | `feed stable` or `feed testing` | Use that early-access feed (one feed line, key added) and install or upgrade the package from it |
 
 `install`, `files`, `uninstall` and `reset` refuse to run when the app is installed as a package —
