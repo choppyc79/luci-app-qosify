@@ -1832,7 +1832,7 @@ return view.extend({
 		['interfaces','devices'].forEach(function(g){
 			var t=ctx.status&&ctx.status[g],k,e;
 			function sect(name){
-				return uci.sections('qosify',g==='devices'?'device':'interface').filter(function(x){return x.name===name&&!/^(1|on|true|yes|enabled)$/.test(x.disabled);})[0]||null;
+				return uci.sections('qosify',g==='devices'?'device':'interface').filter(function(x){return x.name===name&&!/^(1|on|true|yes|enabled)$/.test(x.disabled);}).pop()||null;
 			}
 			function dir(on,s,k2){
 				return !on?_('no'):!s?_('yes'):_('yes')+' - '+(s['bandwidth_'+k2]||s.bandwidth||_('unlimited'));
@@ -5480,7 +5480,7 @@ function runPid(r){try{var i=r.qosify.instances;for(var k in i)if(i[k].running&&
 // shaped direction without one runs CAKE unlimited; with no section the rate is
 // not known, so only yes is shown.
 function ifSect(type,name){
-	return uci.sections('qosify',type).filter(function(s){return s.name===name&&!/^(1|on|true|yes|enabled)$/.test(s.disabled);})[0]||null;
+	return uci.sections('qosify',type).filter(function(s){return s.name===name&&!/^(1|on|true|yes|enabled)$/.test(s.disabled);}).pop()||null;
 }
 function dir(s,on,k){return !on?_('no'):!s?_('yes'):_('yes')+' - '+(s['bandwidth_'+k]||s.bandwidth||_('unlimited'));}
 
