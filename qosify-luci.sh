@@ -5395,11 +5395,15 @@ feed_switch() {
 	esac
 	echo "===== qosify LuCI feed: $1 ====="
 	if command -v apk >/dev/null 2>&1; then
+		# Fetched every time, so a changed key is replaced; if that fails, the old
+		# one stays.
 		key=/etc/apk/keys/qosify-feed-apk.pem
-		if [ ! -s "$key" ]; then
-			fetch "$FEED_URL/keys/qosify-feed-apk.pem" "$key" || {
-				rm -f "$key"; echo "[ERROR] Could not download the feed key"; exit 1; }
+		tmp=$(mktemp) || exit 1
+		if fetch "$FEED_URL/keys/qosify-feed-apk.pem" "$tmp" && grep -q 'BEGIN PUBLIC KEY' "$tmp"; then
+			cat "$tmp" > "$key"
 		fi
+		rm -f "$tmp"
+		[ -s "$key" ] || { rm -f "$key"; echo "[ERROR] Could not download the feed key"; exit 1; }
 		set_feed_line "$APK_FEEDS" "@qosify $FEED_URL/$1/apk/packages.adb"
 	elif command -v opkg >/dev/null 2>&1; then
 		key=$(mktemp) || exit 1
