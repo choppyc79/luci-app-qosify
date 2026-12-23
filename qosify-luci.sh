@@ -5262,7 +5262,10 @@ JSEOF
 	font-variant-numeric: tabular-nums;
 }
 
+/* Footstrap pulls a div with a drawing in it past its box on each side, for LuCI's own
+   realtime graphs, so the margin is set here. */
 #qos-lv .qos-lv-bd {
+	margin: 0;
 	padding: .75em;
 }
 
