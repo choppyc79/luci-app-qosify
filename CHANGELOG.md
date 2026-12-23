@@ -3,6 +3,20 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.3.0 — 2026-12-23
+
+Major release. It brings everything since 3.2.38 together; the entries for 3.2.39 to 3.2.58 below have the details.
+The app itself is the same as 3.2.58.
+
+- **New look**: Every section on every tab is the same framed box, and the card on Status → Overview matches.
+- **Live**: A new tab with graphs of throughput, queue delay, drops and packets per class, and the share of each tin.
+- **Counters**: Plain tables for tins, classes, codepoints and DNS entries.
+- **Config** and **Rules**: More checks before a save, a broken config can be repaired from the app, and Revert
+  replaces Clear.
+- **Security**: Stricter checks on imported configs, and file, interface and device names are always shown as text.
+- **Package** and **Installer**: Rules files are kept over a sysupgrade, and removing the package no longer waits
+  30 seconds.
+
 ## v3.2.58 — 2026-12-22
 
 - **Counters**: Reset counters is at the bottom right, in line with the buttons on Config and Rules.
