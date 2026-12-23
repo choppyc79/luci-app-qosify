@@ -10,7 +10,8 @@ base=${1:?usage: check_commits.sh <base> <head>}
 head=${2:?usage: check_commits.sh <base> <head>}
 rc=0
 
-for c in $(git rev-list --no-merges "$base..$head"); do
+commits=$(git rev-list --no-merges "$base..$head") || exit 1
+for c in $commits; do
 	subject=$(git log -1 --format=%s "$c")
 	body=$(git log -1 --format=%b "$c")
 	short=$(git rev-parse --short "$c")

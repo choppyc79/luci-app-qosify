@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.2.38"
+VERSION="3.3.0"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -14,15 +14,26 @@ LEGACY_CTRL="/usr/lib/lua/luci/controller/qosify.lua"
 LEGACY_VIEW="/usr/lib/lua/luci/view/qosify"
 LEGACY_CBI="/usr/lib/lua/luci/model/cbi/qosify"
 
+# LuCI puts the package database's mtime in the ?v= of every script it loads. A
+# script install does not change it, and the browser then keeps running the old
+# main.js from its cache, even on Ctrl+F5.
+new_resource_version() {
+	for f in /lib/apk/db/installed /usr/lib/opkg/status; do
+		[ -f "$f" ] && touch "$f" 2>/dev/null
+	done
+	return 0
+}
+
 restart_luci_services() {
+	new_resource_version
 	rm -f /tmp/luci-indexcache /tmp/luci-indexcache.* 2>/dev/null
 	rm -rf /tmp/luci-modulecache 2>/dev/null
 	# reload (SIGHUP) re-reads acl.d and keeps the LuCI sessions; a restart
 	# drops every login.
 	[ -f /etc/init.d/rpcd ] && /etc/init.d/rpcd reload 2>/dev/null
 	sleep 1
-	if [ -f /etc/init.d/uhttpd ]; then /etc/init.d/uhttpd restart 2>/dev/null
-	elif [ -f /etc/init.d/nginx ]; then /etc/init.d/nginx restart 2>/dev/null
+	if /etc/init.d/uhttpd enabled 2>/dev/null; then /etc/init.d/uhttpd restart 2>/dev/null
+	elif /etc/init.d/nginx enabled 2>/dev/null; then /etc/init.d/nginx restart 2>/dev/null
 	fi
 	return 0
 }
@@ -63,6 +74,9 @@ fail() {
 }
 
 install_deps() {
+	local had=""
+
+	command -v qosify >/dev/null 2>&1 && had=1
 	echo "[*] Installing qosify..."
 	if command -v apk >/dev/null 2>&1; then
 		apk update >/dev/null 2>&1
@@ -76,8 +90,8 @@ install_deps() {
 	if ! command -v qosify >/dev/null 2>&1; then
 		echo "[ERROR] qosify not found after install"; exit 1
 	fi
-	/etc/init.d/qosify enable 2>/dev/null
-	/etc/init.d/qosify start 2>/dev/null
+	# An update must not undo the app's Disable autostart.
+	[ -n "$had" ] || /etc/init.d/qosify enable 2>/dev/null
 	echo "[OK] qosify ready"
 }
 
@@ -164,8 +178,9 @@ EOF
 # qdisc, the bpf filters and the ifb device but not clsact, and before 16c95b0
 # main() never called qosify_dns_stop(), so ifb-dns stays up. A crash, a SIGKILL or a respawn
 # loop leaves the rest too. This script deliberately only touches the devices of
-# enabled qosify sections, the ifb names qosify derives from them and qosify's
-# own ifb-dns -- never a qdisc or ifb qosify did not create.
+# enabled qosify sections, devices that still carry a qosify_ filter, the ifb
+# names qosify derives from them and qosify's own ifb-dns -- never a qdisc or
+# ifb qosify did not create.
 #
 # `cleanup wait` is for a package removal: qosify is stopped by its own prerm,
 # which may run after ours, so the device names are read now and the sweep waits
@@ -190,11 +205,12 @@ command -v flock >/dev/null && { flock -n 9 || exit 0; }
 
 # Mirrors interface_ifb_name() in qosify: "ifb-<dev>" while strlen(dev) + 4 is
 # below IFNAMSIZ, else "ifb-" + the first two and last nine characters of dev
-# (21cc618). Older builds read before the name for long devices, so their ifb
-# cannot be derived and simply is not found here.
+# (21cc618). Before that a 64-bit build used only the first two characters for
+# names of 12 to 14; a 15-character or 32-bit name holds stray bytes and is not
+# found here.
 ifb_name() {
 	[ "${#1}" -lt 12 ] && echo "ifb-$1" ||
-		echo "ifb-$(printf %.2s "$1")${1#"${1%?????????}"}"
+		echo "ifb-$(printf %.2s "$1")${1#"${1%?????????}"} ifb-$(printf %.2s "$1")"
 }
 
 qosify_filter() {
@@ -229,11 +245,11 @@ clear_dev() {
 
 	# An ifb outlives its parent, so this is not gated on $dev still existing.
 	# That only helps a `config device`, whose name survives the netdev.
-	ifb="$(ifb_name "$dev")" || return 0
-	[ -e "/sys/class/net/$ifb" ] || return 0
-
-	ip link set "$ifb" down 2>/dev/null
-	ip link del "$ifb" 2>/dev/null
+	for ifb in $(ifb_name "$dev"); do
+		[ -e "/sys/class/net/$ifb" ] || continue
+		ip link set "$ifb" down 2>/dev/null
+		ip link del "$ifb" 2>/dev/null
+	done
 }
 
 # add_interface() in qosify.init returns before reading anything else when
@@ -278,6 +294,8 @@ config_foreach collect_interface interface
 config_foreach collect_device device
 
 if [ "$1" = wait ]; then
+	# apk can remove tc right after qosify; an open fd keeps it runnable.
+	tc="$(command -v tc)" && exec 8<"$tc" && tc() { /proc/self/fd/8 "$@"; }
 	n=30
 	while pidof qosify >/dev/null; do
 		[ "$n" -gt 0 ] || exit 0
@@ -285,6 +303,16 @@ if [ "$1" = wait ]; then
 		sleep 1
 	done
 fi
+
+# clear_dev would also take the qdiscs of a running qosify.
+pidof qosify >/dev/null && exit 0
+
+# An interface that moved to another device while qosify kept it active is in no
+# section under the old name; only the filters left on that device still show it.
+for dev in /sys/class/net/*; do
+	dev="${dev##*/}"
+	if qosify_filter "$dev" egress || qosify_filter "$dev" ingress; then DEVS="$DEVS $dev"; fi
+done
 
 for dev in $DEVS; do clear_dev "$dev"; done
 
@@ -311,6 +339,9 @@ force_defaults() {
 	mkdir -p "$CONFIG_DIR"
 	cp "$TPL_DIR/00-defaults.conf" "$DEFAULTS_FILE"
 	cp "$TPL_DIR/qosify" "$UCI_CONFIG"
+	# Uncommitted changes would apply to the new file; uci can only drop them
+	# once it parses.
+	uci -q revert qosify
 }
 
 install_menu() {
@@ -319,7 +350,7 @@ install_menu() {
 	cat > "$MENU_DIR/luci-app-qosify.json" << 'EOF' || fail "$MENU_DIR/luci-app-qosify.json"
 {
 	"admin/network/qosify": {
-		"title": "qosify",
+		"title": "QoSify",
 		"order": 90,
 		"action": {
 			"type": "view",
@@ -340,7 +371,7 @@ install_acl() {
 	cat > "$ACL_DIR/luci-app-qosify.json" << 'EOF' || fail "$ACL_DIR/luci-app-qosify.json"
 {
 	"luci-app-qosify": {
-		"description": "Grant access to LuCI app qosify",
+		"description": "Grant access to LuCI app qosify (write access is close to root access)",
 		"read": {
 			"ubus": {
 				"qosify": [ "status", "get_stats", "dump" ],
@@ -369,7 +400,12 @@ install_acl() {
 			},
 			"uci": [ "qosify" ],
 			"file": {
-				"/etc/init.d/qosify": [ "exec" ],
+				"/etc/init.d/qosify start": [ "exec" ],
+				"/etc/init.d/qosify stop": [ "exec" ],
+				"/etc/init.d/qosify restart": [ "exec" ],
+				"/etc/init.d/qosify reload": [ "exec" ],
+				"/etc/init.d/qosify enable": [ "exec" ],
+				"/etc/init.d/qosify disable": [ "exec" ],
 				"/usr/sbin/qosify-status": [ "exec" ],
 				"/usr/share/qosify-luci/cleanup": [ "exec" ]
 			}
@@ -390,6 +426,8 @@ import { cursor } from 'uci';
 const rulesDir = '/etc/qosify';
 const configDir = '/etc/config';
 const defaultRules = '00-defaults.conf';
+// rpcd exits when a reply passes the 1 MB ubus message limit, and base64 adds a third.
+const maxRead = 768000;
 
 function safeDirectory(path) {
 	const s = lstat(path);
@@ -403,8 +441,9 @@ function ruleName(name) {
 }
 
 // Extra rules files are 01- to 05- followed by a name, so they load after 00-defaults.conf.
+// Without the s flag, ^ and $ also match at a newline inside the name.
 function slotName(name) {
-	return ruleName(name) && match(name, /^0[1-5]-[A-Za-z0-9._+ -]+\.conf$/) != null;
+	return ruleName(name) && match(name, /^0[1-5]-[A-Za-z0-9._+ -]+\.conf$/s) != null;
 }
 
 function regular(s) {
@@ -415,6 +454,11 @@ function sameFile(a, b) {
 	return regular(a) && regular(b) && a.inode == b.inode &&
 		a.dev.major == b.dev.major && a.dev.minor == b.dev.minor &&
 		a.size == b.size && a.mtime == b.mtime && a.ctime == b.ctime;
+}
+
+// Sent with a read and back with a write, so a write can tell that the file changed since.
+function stamp(s) {
+	return join(':', [ s.inode, s.size, s.mtime, s.ctime ]);
 }
 
 function target(request, restore) {
@@ -451,7 +495,8 @@ function metadata(s) {
 function configuredRules(config) {
 	if (!regular(config))
 		return null;
-	const uci = cursor(configDir, '/var/empty');
+	// No such delta directory, so only the saved config is read. /var is world-writable.
+	const uci = cursor(configDir, configDir + '/.no-delta');
 	let paths = {};
 	// config_get and the unquoted expansion in qosify.init split on shell
 	// whitespace before expanding globs. Read the saved UCI configuration.
@@ -467,6 +512,8 @@ function configuredRules(config) {
 					const resolved = realpath(path);
 					if (substr(resolved ?? '', 0, length(rulesDir) + 1) == rulesDir + '/')
 						paths[resolved] = true;
+					else if (resolved)
+						paths.other = true;
 				}
 			}
 		}
@@ -479,6 +526,7 @@ function listFiles() {
 	if (!safeDirectory('/etc') || !safeDirectory(configDir))
 		exit(UBUS_STATUS_PERMISSION_DENIED);
 	const config = lstat(configDir + '/qosify');
+	const configured = configuredRules(config);
 	let files = [];
 	if (lstat(rulesDir)) {
 		if (!safeDirectory(rulesDir))
@@ -486,7 +534,6 @@ function listFiles() {
 		const names = lsdir(rulesDir);
 		if (names == null)
 			exit(UBUS_STATUS_UNKNOWN_ERROR);
-		const configured = configuredRules(config);
 		for (let name in names) {
 			if (!ruleName(name))
 				continue;
@@ -498,16 +545,18 @@ function listFiles() {
 					loaded: configured == null ? null : !!configured[rulesDir + '/' + name] });
 		}
 	}
-	return { config: regular(config) ? metadata(config) : null, files };
+	return { config: regular(config) ? metadata(config) : null, files, other: !!configured?.other };
 }
 
 function readConfig(request) {
 	const path = target(request, false)[1];
 	const s = lstat(path);
+	if (s?.size > maxRead)
+		exit(UBUS_STATUS_NOT_SUPPORTED);
 	const data = readFile(path, s);
 	if (data == null)
 		exit(UBUS_STATUS_NOT_FOUND);
-	return { data: b64enc(data), size: s.size, mtime: s.mtime };
+	return { data: b64enc(data), size: s.size, mtime: s.mtime, stamp: stamp(s) };
 }
 
 function writeConfig(request, restore) {
@@ -525,18 +574,17 @@ function writeConfig(request, restore) {
 		exit(UBUS_STATUS_UNKNOWN_ERROR);
 	const written = fd.write(data);
 	const closed = fd.close();
+	// Flushed before the rename, or a power cut can leave an empty file on UBIFS.
 	const ready = written == length(data) && closed &&
 		(before ? chown(staged, before.uid, before.gid) && chmod(staged, before.mode & 0o777) :
-			chmod(staged, 0o644));
+			chmod(staged, 0o644)) && system([ 'sync' ]) == 0;
 	let conflict = false, saved = false;
 	if (ready) {
 		const current = lstat(path);
 		if (restore)
 			conflict = before ? !sameFile(before, current) : current != null;
-		else {
-			const expected = b64dec(request.args.expected);
-			conflict = expected == null || !sameFile(before, current) || readFile(path, current) != expected;
-		}
+		else
+			conflict = !sameFile(before, current) || stamp(current) != request.args.expected;
 		if (!conflict)
 			saved = rename(staged, path);
 	}
@@ -638,8 +686,9 @@ return baseclass.extend({
 
 	// Reads stored or deflated entries, as written by this app or a desktop ZIP tool.
 	// Each entry is checked against its size limit and CRC; ZIP64, encryption and
-	// other methods are refused. Folders are left out.
-	read:async function(buffer,maxFiles,maxSize){
+	// other methods are refused. Folders are left out. An entry that want(path)
+	// turns down is returned unread, with bytes null, so it cannot stop the rest.
+	read:async function(buffer,maxFiles,maxSize,want){
 		var view=new DataView(buffer),bytes=new Uint8Array(buffer),end=-1;
 		for(var i=bytes.length-22;i>=Math.max(0,bytes.length-22-0xffff);i--)
 			if(view.getUint32(i,true)===0x06054b50){end=i;break;}
@@ -655,6 +704,7 @@ return baseclass.extend({
 			var path=flags&0x800?decoder.decode(raw):String.fromCharCode.apply(null,raw);
 			pos+=46+nlen+view.getUint16(pos+30,true)+view.getUint16(pos+32,true);
 			if(/\/$/.test(path))continue;
+			if(want&&!want(path)){out.push({path:path,bytes:null});continue;}
 			if(flags&1)throw new Error(_('%s is encrypted.').format(path));
 			if(method!==0&&method!==8)throw new Error(_('%s uses an unsupported compression method.').format(path));
 			if(size>maxSize)throw new Error(_('%s is larger than %d bytes.').format(path,maxSize));
@@ -673,9 +723,11 @@ return baseclass.extend({
 // Stops as soon as the output passes the size the directory gives, so a ZIP bomb
 // cannot fill the browser's memory.
 async function inflate(data,size){
-	if(typeof DecompressionStream!=='function')
-		throw new Error(_('This browser cannot unpack compressed ZIP files. Use the app\'s own backup.'));
-	var reader=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+	// Throws where the class is missing, or only this format, as in older Chromium.
+	var ds;
+	try{ds=new DecompressionStream('deflate-raw');}
+	catch(e){throw new Error(_('This browser cannot unpack compressed ZIP files. Use the app\'s own backup.'),{cause:e});}
+	var reader=new Blob([data]).stream().pipeThrough(ds).getReader();
 	var out=new Uint8Array(size),got=0;
 	try{
 		for(;;){
@@ -698,7 +750,8 @@ JSEOF
 install_view() {
 	echo "[*] Writing view..."
 	mkdir -p "$VIEW_DIR"
-	cat > "$VIEW_DIR/main.js" << 'JSEOF' || fail "$VIEW_DIR/main.js"
+	# Versioned stylesheet URL, so an update is not served from the browser cache.
+	sed "s/@VERSION@/$VERSION/" > "$VIEW_DIR/main.js" << 'JSEOF' || fail "$VIEW_DIR/main.js"
 // SPDX-License-Identifier: MIT
 'use strict';
 'require view';
@@ -719,9 +772,9 @@ var OVH=['none','manual','conservative','ethernet','docsis','pppoe-ptm','bridged
 var ENCAP=['atm','noatm','ptm'];
 var MODES=['diffserv3','diffserv4','diffserv8','besteffort','precedence'];
 var MAP_ROWS=200;
-// Bar length is (row/largest row)^BAR_EXP: the largest row fills the track and a
-// 0.1% row still shows at a tenth of it, so a bulk download does not hide the rest.
-var BAR_EXP=1/3;
+// DNS Entries on Counters shows this many rows until Show all is pressed.
+var CN_ROWS=10;
+var MAP_TOP=5;
 // codepoints[] in map.c.
 var DSCP_VAL={CS0:0,DF:0,LE:1,CS1:8,AF11:10,AF12:12,AF13:14,CS2:16,AF21:18,AF22:20,
 	AF23:22,CS3:24,AF31:26,AF32:28,AF33:30,CS4:32,AF41:34,AF42:36,AF43:38,CS5:40,
@@ -757,11 +810,7 @@ var TIN_COLORS={besteffort:['blue'],
 	diffserv4:['red','blue','yellow','green'],
 	diffserv3:['red','blue','green']};
 for(var tk in TIN_COLORS)TIN_COLORS[tk]=TIN_COLORS[tk].map(qc);
-// q_cake.c names the tins of a three- and four-tin mode and numbers any other
-// count from Tin 0, lowest priority first, as qosify-status prints them.
-function unitLabel(u){return u==='bytes'?_('Bytes'):_('Packets');}
 var HAS_CFG=/(^|\n)[ \t]*config[ \t]/;
-function tinName(n,i){return n===3?[_('Bulk'),_('Best Effort'),_('Voice')][i]:n===4?[_('Bulk'),_('Best Effort'),_('Video'),_('Voice')][i]:_('Tin %d').format(i);}
 // qosify.init handles 'alias' with add_class and 'device' with add_interface,
 // so those section types share the option set of class / interface.
 var OPT_DESC={
@@ -801,7 +850,7 @@ var OPT_DESC={
 };
 // Quick Add grids hold at most this many options per table.
 var QA_COLS=7;
-// tc get_rate64() units; a bare number is bytes per second. Not CAKE's unlimited:
+// tc get_rate64() units; a bare number is bits per second. Not CAKE's unlimited:
 // qosify sends a set value as "bandwidth <value>", which get_rate64() refuses for
 // a word, so the qdisc is not created. An empty bandwidth is what runs unlimited.
 var RATE=/^\d+(\.\d+)?((k|m|g|t)?(bit|bps)|(ki|mi|gi|ti)(bit|bps))?$/i;
@@ -813,6 +862,8 @@ var CLASS_MAX=16;
 // added it with qosify b3ee50e, which also takes port 65535 (1501e09 and beeb87e stop at 65534).
 var MQ_OK=null;
 function portMax(){return MQ_OK?65535:65534;}
+// Before c698349 qosify masks the + flag out before it tests it; b3ee50e has the fix.
+function plusHelp(){return _('Only override the DSCP value if it is zero')+(MQ_OK===false?' '+_('(this qosify build does not honour the +)'):'');}
 // cmd_add_qdisc() only attaches cake_mq where /sys/class/net/<dev>/queues has more
 // than one tx (egress) or rx (ingress, the ifb) queue, so a single-queue device
 // such as pppoe-wan gets plain cake. MQ_DEV is that device for the quick settings
@@ -889,6 +940,9 @@ var callQosifyRemove=rpc.declare({object:'qosify',method:'remove',params:DYN_KEY
 var callQosifyStatsReset=rpc.declare({object:'qosify',method:'get_stats',params:['reset'],expect:{'':{}},reject:true});
 // dump type_name to the add/remove argument it came from.
 var DYN_ARG={ipv4_addr:'ipv4',ipv6_addr:'ipv6',tcp_port:'tcp_port',udp_port:'udp_port',dns:'dns'};
+// dump puts ports last and lists addresses learned from DNS as user entries, so ports and
+// patterns are listed first and the MAP_ROWS cut falls on the addresses.
+var DYN_ORD={tcp_port:0,udp_port:1,dns:2,ipv4_addr:3,ipv6_addr:4};
 function dynArgs(k,v){return DYN_KEYS.map(function(x){return x===k?[v]:undefined;});}
 var callIfStatus=rpc.declare({
 	object:'network.interface',
@@ -927,10 +981,22 @@ var callUciRevert=rpc.declare({
 });
 var callFilesList=rpc.declare({object:'qosify.files',method:'list',reject:true});
 var callFileRead=rpc.declare({object:'qosify.files',method:'read',params:['name'],reject:true,nobatch:true});
-var callFileWrite=rpc.declare({object:'qosify.files',method:'write',params:['name','data','expected'],reject:true});
+var callFileWrite=rpc.declare({object:'qosify.files',method:'write',params:['name','data','expected'],reject:true,nobatch:true});
 var callFileDelete=rpc.declare({object:'qosify.files',method:'delete',params:['name'],reject:true});
-var callFileRestore=rpc.declare({object:'qosify.files',method:'restore',params:['name','data'],reject:true});
+var callFileRestore=rpc.declare({object:'qosify.files',method:'restore',params:['name','data'],reject:true,nobatch:true});
 
+// uci.unload() empties the config until the reply, so the last values stay until then
+// and are kept when the call fails.
+var CFG_BAD=false;
+function reloadUci(){
+	var old=uci.state.values.qosify,p;
+	uci.unload('qosify');
+	p=uci.load('qosify').then(function(){CFG_BAD=false;},function(e){CFG_BAD=true;throw e;});
+	if(old)uci.state.values.qosify=old;
+	return p;
+}
+// 0 when the file is empty, or uci cannot parse it.
+function cfgCount(){return CFG_BAD?0:uci.sections('qosify').length;}
 function configPath(name){return name==='qosify'?UCI_PATH:RULES_DIR+name;}
 function listConfigs(){
 	return callFilesList().then(function(result){
@@ -954,7 +1020,7 @@ function configData(text){
 	return btoa(binary);
 }
 function readConfigText(name){
-	return readConfig(name).then(function(file){return configText(file.data);});
+	return readConfig(name).then(function(file){return configText(file.data).replace(/\r\n/g,'\n');});
 }
 function restoreConfig(name,text){
 	return callFileRestore(name,configData(text)).then(function(result){
@@ -972,7 +1038,7 @@ function runPid(r){
 }
 
 function clsOpt(c){var d=c.ingress===c.egress?c.egress:(c.ingress||'-')+'/'+(c.egress||'-');return c.name+(d?' ('+d+')':'');}
-function trim(s){return (s||'').replace(/^\s+|\s+$/g,'');}
+function trim(s){return (s||'').trim();}
 function $(id){return document.getElementById(id);}
 
 // ingress/egress/nat/host_isolate/autorate_ingress/multiqueue reach the daemon through
@@ -1004,6 +1070,11 @@ function statusActive(st){
 	}
 	return false;
 }
+// The same for the one section given, whose status key is its `option name`.
+function sectActive(st,sn,w){
+	var t=st&&st[sn&&sn.type==='device'?'devices':'interfaces'];
+	return !st?null:sn?!!(t&&t[w.name]&&t[w.name].active):statusActive(st);
+}
 function statusCount(st){
 	var groups=['interfaces','devices'],i,k,t,n=0;
 	for(i=0;i<groups.length;i++){
@@ -1011,6 +1082,23 @@ function statusCount(st){
 		for(k in t)if(t[k]&&t[k].active)n++;
 	}
 	return n;
+}
+
+// qosify clears a device when one of two entries on it stops and keeps the other marked
+// active, so a reload that drops one leaves the device unshaped until a restart. True
+// when the config just loaded no longer has an active entry that shares its device.
+function dropsShared(st){
+	var n={},gone={};
+	['interface','device'].forEach(function(type){
+		var t=(st||{})[type+'s'],on={},k,d;
+		uci.sections('qosify',type,function(s){if(!uciBool(s.disabled,false))on[s.name]=true;});
+		for(k in t)if(t[k]&&t[k].active&&(d=t[k].ifname)){
+			n[d]=(n[d]||0)+1;
+			if(!on[k])gone[d]=true;
+		}
+	});
+	for(var x in gone)if(n[x]>1)return true;
+	return false;
 }
 
 function countRules(text){
@@ -1023,7 +1111,43 @@ function countRules(text){
 	return n;
 }
 
-// Cached entry count per rules file, keyed by name; refreshed when size or mtime change.
+// ubusd drops a client whose message passes 1 MiB, and dump has 100-120 bytes for every
+// port of a range. DYN_PORTS holds the ports added over ubus, which no file shows, and
+// RULE_INDEX is the last file list that was read, for when a later one fails.
+var DUMP_PORTS=7000,DYN_PORTS=new Set(),DYN_HUNG=false,DYN_PID=0,RULE_INDEX=null;
+// A restart drops the added entries, so a new pid starts with none.
+function runSeen(r){
+	var pid=runPid(r);
+	if(pid&&pid!==DYN_PID){if(DYN_PID){DYN_PORTS=new Set();DYN_HUNG=false;}DYN_PID=pid;}
+	return isRunning(r);
+}
+// The dump, or null when it did not answer. A reply corrects DYN_PORTS, as a port may have
+// been removed or have expired. A dump that hangs was over the limit, from ports
+// added before this page was loaded, and is not asked for again.
+function askDump(){
+	var n=DYN_PORTS,t=performance.now();
+	return callQosifyDump().then(function(r){
+		if(DYN_PORTS===n)DYN_PORTS=new Set((r.entries||[]).filter(function(e){return e&&e.user&&!e.file&&/_port$/.test(e.type);}).map(function(e){return e.type+e.addr;}));
+		return r;
+	},function(){
+		if(performance.now()-t>10000)DYN_HUNG=true;
+		return null;
+	});
+}
+function countPorts(text){
+	return text.split('\n').reduce(function(n,l){
+		var m=/^\s*(?:tcp|udp):(\w+)(?:-(\w+))?\s/.exec(l),a=m?dscpNum(m[1]):null,b=m&&m[2]?dscpNum(m[2]):a;
+		return a!==null&&b!==null&&b>=a&&b<=65535?n+b-a+1:n;
+	},0);
+}
+function dumpFits(index){
+	return !DYN_HUNG&&((index||RULE_INDEX||{}).files||[]).reduce(function(n,f){
+		var c=f.loaded===false?null:RULE_COUNTS.get(f.name);
+		return n+(c?c.ports:0);
+	},DYN_PORTS.size)<=DUMP_PORTS;
+}
+
+// Cached entry and port count per rules file, keyed by name; refreshed when size or mtime change.
 var RULE_COUNTS=new Map();
 function fillRuleCounts(index){
 	if(!index||!index.files)return Promise.resolve(index);
@@ -1031,31 +1155,32 @@ function fillRuleCounts(index){
 		var c=RULE_COUNTS.get(f.name);
 		if(c&&c.size===f.size&&c.mtime===f.mtime)return null;
 		return readConfig(f.name).then(function(file){
-			RULE_COUNTS.set(f.name,{size:f.size,mtime:f.mtime,n:countRules(configText(file.data))});
+			var text=configText(file.data);
+			RULE_COUNTS.set(f.name,{size:f.size,mtime:f.mtime,n:countRules(text),ports:countPorts(text)});
 		}).catch(function(){RULE_COUNTS.delete(f.name);});
-	})).then(function(){return index;});
+	})).then(function(){return RULE_INDEX=index;});
 }
 
 // qosify.init splits `list defaults` on whitespace before it expands globs, so a
-// name with a space is written with ? in its place and still matches that one file.
+// name with a space is written with [[:space:]] in its place, so that it still matches
+// that one file only.
 function rulePattern(name){
 	if(!/^[A-Za-z0-9._+ -]+\.conf$/.test(name)||name.charAt(0)==='.')return null;
-	return RULES_DIR+name.replace(/ /g,'?');
+	return RULES_DIR+name.replace(/ /g,'[[:space:]]');
 }
 // Points every config defaults section at the one pattern, or adds a section when
 // there is none. qosify.init reads `defaults` from each section with config_get, so
 // an `option defaults` line and quoted names (config 'defaults', list 'defaults')
 // count as well; they are all replaced by one `list defaults` line.
-var DEF_SEC=/^\s*config\s+(['"]?)defaults\1(\s|$)/,DEF_OPT=/^\s*(list|option)\s+(['"]?)defaults\2(\s|$)/;
+var DEF_SEC=/^\s*config\s+(['"]?)defaults\1(\s|[#;]|$)/,DEF_OPT=/^\s*(list|option)\s+(['"]?)defaults\2(\s|$)/;
 function setDefaultsList(text,pattern){
 	var lines=text.split('\n'),out=[],inDef=false,seen=false,done=false,i,l;
 	var item="\tlist defaults '"+pattern+"'";
 	// A section that had no defaults line gets one after its last option.
 	function add(){
-		var n=0;
-		while(out.length&&out[out.length-1].trim()===''){out.pop();n++;}
-		out.push(item);
-		while(n--)out.push('');
+		var n=out.length;
+		while(/^\s*(#|$)/.test(out[n-1]))n--;
+		out.splice(n,0,item);
 	}
 	for(i=0;i<lines.length;i++){
 		l=lines[i];
@@ -1080,7 +1205,8 @@ function setDefaultsList(text,pattern){
 	}
 	return out.join('\n');
 }
-// Names of the files qosify loads, from the daemon's own list; null when unknown.
+// Names of the files the saved config makes qosify load, from configuredRules() in the
+// rpcd plugin; null when unknown.
 function activeRuleNames(index){
 	if(!index||!index.files)return null;
 	var a=index.files.filter(function(f){return f.loaded;}).map(function(f){return f.name;});
@@ -1088,25 +1214,43 @@ function activeRuleNames(index){
 }
 
 var RULE_SLOT=/^0[1-5]-[A-Za-z0-9._+ -]+\.conf$/;
+// base64 plus the JSON around it must fit uhttpd's 64 KB limit on a ubus POST.
+var MAX_FILE=48128;
+function sizeError(d){return new TextEncoder().encode(d).length>MAX_FILE?_('File too large (max 47KB)'):null;}
+// The config or rules file a ZIP path stands for, or null for one a restore leaves out.
+function restoreName(path){
+	var m=path.replace(/\\/g,'/').match(/(?:^|\/)etc\/(?:config\/(qosify)|qosify\/([^/]+))$/),n=m?(m[1]||m[2]):null;
+	return n==='qosify'||n===DEFAULT_RULES||RULE_SLOT.test(n)?n:null;
+}
 function readUpload(f){
 	return new Promise(function(res,rej){
 		if(f.size<1)return rej(_('Empty file'));
-		if(f.size>65536)return rej(_('File too large (max 64KB)'));
+		if(f.size>MAX_FILE)return rej(_('File too large (max 47KB)'));
 		var r=new FileReader();
-		r.onload=function(){res(String(r.result).replace(/\r\n/g,'\n'));};
+		r.onload=function(){
+			// UTF-16 is known by its byte order mark; anything else has to be valid UTF-8.
+			var b=new Uint8Array(r.result),t,enc=b[0]===255&&b[1]===254?'utf-16le':b[0]===254&&b[1]===255?'utf-16be':'utf-8';
+			try{t=new TextDecoder(enc,{fatal:true}).decode(b);}
+			catch(e){return rej(_('File is not UTF-8 text'));}
+			res(t.replace(/\r\n/g,'\n'));
+		};
 		r.onerror=function(){rej(_('Read error'));};
-		r.readAsText(f);
+		r.readAsArrayBuffer(f);
 	});
 }
 function validateUci(d){
 	if(/\x00/.test(d))return _('Binary content rejected');
 	if(!HAS_CFG.test(d))return _('No valid UCI config stanzas');
+	var big=sizeError(d);
+	if(big)return big;
 	var hard=cfgLint(cfgOpts(d)).filter(function(x){return x.hard;});
 	return hard.length?hard.map(function(x){return x.t;}).join('; '):null;
 }
 
 function validateRules(d){
 	if(/\x00/.test(d))return _('Binary content rejected');
+	var big=sizeError(d);
+	if(big)return big;
 	var lines=d.split('\n');
 	for(var i=0;i<lines.length;i++){
 		var l=lines[i];
@@ -1116,6 +1260,13 @@ function validateRules(d){
 }
 function fmtSize(n){return n<1024?n+'B':(n/1024).toFixed(1)+'K';}
 function fmtMtime(t){if(!t)return '';return new Date(t*1000).toLocaleString();}
+// Microseconds, as tc prints a delay.
+function fmtDelay(u){return u==null?'-':u<1000?Math.round(u)+' µs':u<1e6?(u/1000).toFixed(1)+' ms':(u/1e6).toFixed(1)+' s';}
+// Bits per second: the unit a figure reads best in, and the figure in that unit.
+function rateUnit(v){return v>=1e9?[1e9,'Gbit/s']:v>=1e6?[1e6,'Mbit/s']:[1e3,'kbit/s'];}
+function fmtRate(v){return v>=100||!v?String(Math.round(v)):v.toFixed(v>=10?1:2).replace(/\.?0+$/,'');}
+// Says what a Share column goes by; measure() sets it.
+function shareHead(rows){return rows.unit==='bytes'?_('Share of bytes'):_('Share of packets');}
 function fmtShare(p){
 	if(!p)return '0%';
 	if(p<0.1)return '<0.1%';
@@ -1144,7 +1295,8 @@ function ifCfg(s,dev){
 	return {
 		bw_up:s.bandwidth_up||s.bandwidth||'',
 		bw_dn:s.bandwidth_down||s.bandwidth||'',
-		mode:s.mode||'diffserv4',
+		// tc reads diffserv as diffserv4.
+		mode:s.mode==='diffserv'?'diffserv4':s.mode||'diffserv4',
 		ingress:numBool(s.ingress,true),
 		egress:numBool(s.egress,true),
 		host_isolate:numBool(s.host_isolate,true),
@@ -1153,21 +1305,23 @@ function ifCfg(s,dev){
 	};
 }
 function hasNat(v){return /(^|\s)nat(\s|$)/.test(v||'');}
+// tc's cake parser takes overhead -64 to 256 and mpu 0 to 256.
+function byteOk(v,min){return /^-?\d+$/.test(v)&&+v>=min&&+v<=256;}
 // Keys the daemon will silently drop, given the rest of the section.
 function ifLint(s,dev){
 	var w=[],c=ifCfg(s,dev);
 	if(!s.name)w.push(_('name is not set — qosify.init sends an empty device name and this section is never applied'));
 	else if(String(s.name).length>NAME_MAX||/'/.test(s.name))w.push(_('name "%s" is dropped by qosify — it takes at most %d characters and no quote').format(s.name,NAME_MAX));
-	if(s.mode&&MODES.indexOf(s.mode)<0)w.push(_('mode "%s" is not a CAKE diffserv mode — tc refuses the qdisc, so nothing is shaped although qosify reports the section active').format(s.mode));
+	if(s.mode&&s.mode!=='diffserv'&&MODES.indexOf(s.mode)<0)w.push(_('mode "%s" is not a CAKE diffserv mode — tc refuses the qdisc, so nothing is shaped although qosify reports the section active').format(s.mode));
 	['bandwidth_up','bandwidth_down','bandwidth'].forEach(function(k){
 		if(s[k]&&!RATE.test(String(s[k])))w.push(_('%s "%s" is not a tc rate — tc refuses the qdisc, so nothing is shaped although qosify reports the section active').format(k,s[k]));
 	});
 	if(s.overhead_type&&OVH.indexOf(s.overhead_type)<0)w.push(_('overhead_type "%s" is not one qosify.init knows, so no overhead is set').format(s.overhead_type));
 	if(s.overhead_type==='manual'){
-		if(s.overhead&&!/^-?\d+$/.test(s.overhead))w.push(_('%s "%s" is not a whole number — tc refuses the qdisc').format('overhead',s.overhead));
+		if(s.overhead&&!byteOk(s.overhead,-64))w.push(_('%s "%s" is not a whole number from %d to %d — tc refuses the qdisc').format('overhead',s.overhead,-64,256));
 		if(s.overhead_encap&&ENCAP.indexOf(s.overhead_encap)<0)w.push(_('overhead_encap "%s" is not atm, noatm or ptm — tc refuses the qdisc').format(s.overhead_encap));
 	}
-	if(s.overhead_mpu&&!/^\d+$/.test(s.overhead_mpu))w.push(_('%s "%s" is not a whole number — tc refuses the qdisc').format('overhead_mpu',s.overhead_mpu));
+	if(s.overhead_mpu&&!byteOk(s.overhead_mpu,0))w.push(_('%s "%s" is not a whole number from %d to %d — tc refuses the qdisc').format('overhead_mpu',s.overhead_mpu,0,256));
 	if(s.overhead_vlan&&!/^\d+$/.test(s.overhead_vlan))w.push(_('overhead_vlan "%s" is not 0, 1 or 2 — qosify.init adds no ether-vlan').format(s.overhead_vlan));
 	if(MQ_OK===false&&numBool(s.multiqueue,false))w.push(_('multiqueue is set, but this qosify.init does not pass it to qosify'));
 	if(!c.host_isolate&&c.nat){
@@ -1187,18 +1341,19 @@ function ifLint(s,dev){
 		w.push(_('disabled is set to "%s" — config_get_bool does not recognise that, so the section stays enabled').format(s.disabled));
 	return w;
 }
-// Locate config blocks in raw UCI text: {type,name,start,end} (end = last non-blank
-// line). Headers may be bare, single- or double-quoted — all three are valid UCI —
-// and uci ends a token at # and treats ; as a statement separator, so a trailing
-// comment or `config x; option y z` is a header too.
+// Locate config blocks in raw UCI text: {type,name,start,end} (end = last statement,
+// as a comment below it may belong to the next section). Headers may be bare, single-
+// or double-quoted — all three are valid UCI — and uci ends a token at # and treats ;
+// as a statement separator, so a trailing comment or `config x; option y z` is a
+// header too.
 function unq(s){return String(s||'').replace(/^["']|["']$/g,'');}
 function cfgSections(txt){
 	var out=[],cur=null,lines=(txt||'').split('\n');
 	for(var i=0;i<lines.length;i++){
-		var head=lines[i].replace(/#.*$/,'').split(';')[0];
+		var head=lines[i].replace(/#[\s\S]*$/,'').split(';')[0];
 		var m=/^\s*config\s+(\S+)(?:\s+(\S+))?\s*$/.exec(head);
 		if(m){cur={type:unq(m[1]),name:unq(m[2]),start:i,end:i};out.push(cur);}
-		else if(cur&&trim(lines[i])!=='')cur.end=i;
+		else if(cur&&!/^\s*(#|$)/.test(lines[i]))cur.end=i;
 	}
 	return out;
 }
@@ -1208,31 +1363,42 @@ function cfgSections(txt){
 // a section wherever it stands. A statement with a backslash outside '' (an escape or
 // line continuation) or an open quote (a multi-line value) cannot be followed line by
 // line, so it is listed in '.bad' and refused by cfgLint(), as is a tc-bound key (TCK)
-// that is not one value.
+// that is not one value and a statement uci refuses. rpcd parses strictly, so one such
+// statement makes the whole file unreadable for LuCI, while qosify.init (uci -S) drops
+// or merges the section.
 var TCK=/^(bandwidth(_up|_down)?|mode|(ingress_|egress_)?options|overhead(_encap|_mpu)?)$/;
-function cfgStmts(l){return (l.replace(/^((?:[^'"#]|'[^']*'|"[^"]*")*)#.*$/,'$1').match(/(?:[^'";]|'[^']*'|"[^"]*"|['"])+/g)||[]);}
+function cfgStmts(l){return (l.replace(/^((?:[^'"#]|'[^']*'|"[^"]*")*)#[\s\S]*$/,'$1').match(/(?:[^'";]|'[^']*'|"[^"]*"|['"])+/g)||[]);}
 function uciWords(st){
-	var w=[],cur=null,m,re=/\s+|'([^']*)'|"([^"\\]*)"|([^\s'"\\]+)|([\s\S])/g;
+	var w=[],cur=null,m,re=/[ \t-\r]+|'([^']*)'|"([^"\\]*)"|([^ \t-\r'"\\]+)|([\s\S])/g;
 	while((m=re.exec(st))){
 		if(m[4]!=null)return null;
-		if(/^\s/.test(m[0])){if(cur!=null)w.push(cur);cur=null;}
+		if(/^[ \t-\r]/.test(m[0])){if(cur!=null)w.push(cur);cur=null;}
 		else cur=(cur||'')+(m[1]!=null?m[1]:m[2]!=null?m[2]:m[3]);
 	}
 	if(cur!=null)w.push(cur);
 	return w;
 }
 function cfgOpts(txt){
-	var top={'.type':'config','.name':UCI_PATH},out=[],o=null;
+	var top={'.type':'config','.name':UCI_PATH},out=[],o=null,types=Object.create(null);
 	function bad(x,k){(x['.bad']=x['.bad']||[]).push(k);}
 	(txt||'').split('\n').forEach(function(l){
+		// After a ; uci takes, drops or refuses the rest of the line, depending on what comes before it.
+		if(/;/.test(l.replace(/'[^']*'|"[^"]*"/g,'""').replace(/#[\s\S]*$/,'')))bad(o||top,trim(l));
 		cfgStmts(l).forEach(function(st){
 			var w=uciWords(st),k;
-			if(!w)return bad(o||top,trim(st));
-			if(w[0]==='config'){o={'.type':w[1]||'','.name':w[2]||''};out.push(o);if(w.length<2||w.length>3)bad(o,trim(st));return;}
-			if(!o||(w[0]!=='option'&&w[0]!=='list'))return;
+			if(!w||(w.length&&!/^\s*[a-z]+(\s|$)/.test(st)))return bad(o||top,trim(st));
+			if(!w.length||(w[0]==='package'&&w.length===2))return;
+			if(w[0]==='config'){
+				o={'.type':w[1]||'','.name':w[2]||''};out.push(o);
+				if(!/^[!-~]+$/.test(w[1]||'')||w.length>3||(w[2]&&(!/^\w+$/.test(w[2])||(types[w[2]]=types[w[2]]||w[1])!==w[1])))bad(o,trim(st));
+				return;
+			}
 			k=w[1]||'';
-			if(w.length!==3){if(TCK.test(k))bad(o,k);return;}
-			if(w[0]==='list')(o[k]=[].concat(o[k]||[])).push(w[2]);else o[k]=w[2];
+			if(!o||(w[0]!=='option'&&w[0]!=='list')||!/^\w+$/.test(k)||w.length>3)return bad(o||top,trim(st));
+			if(w.length<3){if(TCK.test(k))bad(o,k);return;}
+			if(w[0]==='list')(o[k]=[].concat(o[k]||[])).push(w[2]);
+			// uci skips an empty value, so an earlier one stays.
+			else if(w[2]||o[k]==null)o[k]=w[2];
 		});
 	});
 	return top['.bad']?[top].concat(out):out;
@@ -1250,10 +1416,12 @@ function setOpts(txt,type,name,idx,kv){
 		if(secs[i].type!==type)continue;
 		if(name?secs[i].name===name:n++===idx){s=secs[i];break;}
 	}
+	// uci merges blocks of one name and the last one wins, so editing the first has no effect.
+	if(name&&secs.filter(function(x){return x.type===type&&x.name===name;}).length>1)throw new Error(_('%s is in the file more than once — edit %s directly').format(name,UCI_PATH));
 	if(!s){
 		var blk=["config "+type+(name?" '"+name+"'":'')];
 		for(k in kv)if(kv[k]!=null)blk.push("\toption "+k+" '"+qv(kv[k])+"'");
-		var t=(txt||'').replace(/\s+$/,'');
+		var t=(txt||'').trimEnd();
 		return (t?t+'\n\n':'')+blk.join('\n')+'\n';
 	}
 	var out=[lines[s.start]],seen={};
@@ -1261,14 +1429,15 @@ function setOpts(txt,type,name,idx,kv){
 		// An option name may be quoted ('bandwidth_up'), as libuci reads it.
 		var lm=/^\s*list\s+(\S+)(\s|$)/.exec(lines[i]),lk=lm&&unq(lm[1]);
 		if(lm&&(lk in kv))throw new Error(_('%s is a list in this section — edit %s directly').format(lk,UCI_PATH));
-		var m=/^\s*option\s+(\S+)\s+(.*)$/.exec(lines[i]),ok=m&&unq(m[1]);
+		var m=/^\s*option\s+(\S+)\s+([\s\S]*)$/.exec(lines[i]),ok=m&&unq(m[1]);
 		if(m&&(ok in kv)){
 			// Replacing the line would drop a second statement after ; or leave the rest
 			// of a value that runs onto the next line.
 			var st=cfgStmts(lines[i]);
 			if(st.length>1||!uciWords(st[0]||''))throw new Error(_('%s is not one plain statement in this section — edit %s directly').format(ok,UCI_PATH));
 			seen[ok]=1;
-			if(kv[ok]!=null)out.push("\toption "+ok+" '"+qv(kv[ok])+"'");
+			var cm=/^(?:[^'"#]|'[^']*'|"[^"]*")*(#[\s\S]*)$/.exec(lines[i]);
+			if(kv[ok]!=null)out.push("\toption "+ok+" '"+qv(kv[ok])+"'"+(cm?' '+cm[1]:''));
 			continue;
 		}
 		out.push(lines[i]);
@@ -1314,28 +1483,34 @@ function ip6Ok(a){
 	try{new URL('http://['+a+']/');return true;}catch(e){return false;}
 }
 function matchOk(k){
-	if(/^(dns|dns_c|dns_q):./.test(k))return true;
+	// musl's regcomp() refuses a pattern that starts with a repetition, so no entry is made.
+	if(/^(dns|dns_c|dns_q):./.test(k))return !/^[^:]*:\/[*+?{]/.test(k);
 	if(/^(tcp|udp):/.test(k))return portOk(k.slice(4));
 	if(k.indexOf(':')>=0)return ip6Ok(k);
 	if(k.indexOf('.')>=0)return ip4Ok(k);
 	return false;
 }
 function ruleWarn(txt,names){
-	var w=[],bad=[],bare=[],xtra=[],mt=[],lines=(txt||'').split('\n');
+	var w=[],bad=[],bare=[],xtra=[],mt=[],up=[],lines=(txt||'').split('\n');
 	function add(a,v){if(a.length<5&&a.indexOf(v)<0)a.push(v);}
 	for(var i=0;i<lines.length;i++){
 		var l=lines[i],h=l.indexOf('#');
 		if(h>=0)l=l.slice(0,h);
-		l=trim(l);if(!l)continue;
+		if(!trim(l))continue;
+		// The loader's isspace() is ASCII only: a no-break space or BOM is part of a field.
+		l=trim(l.replace(/[^\S\t-\r ]/g,'?'));
 		var f=l.split(/\s+/);
 		if(f.length<2){add(bare,String(i+1));continue;}
 		if(f.length>2){add(xtra,String(i+1));continue;}
 		if(!matchOk(f[0]))add(mt,String(i+1));
+		else if(/^dns(_[cq])?:.*[A-Z]/.test(f[0]))add(up,String(i+1));
 		if(!dscpOk(f[1],names))add(bad,f[1].replace(/^\+/,''));
 	}
 	if(bare.length)w.push(_('No DSCP target on line %s — qosify skips single-field lines').format(bare.join(', ')));
 	if(xtra.length)w.push(_('More than two fields on line %s — qosify reads the rest of the line as the DSCP value and skips it').format(xtra.join(', ')));
-	if(mt.length)w.push(_('Match not loaded by qosify on line %s — ports 1-%d, one IPv4/IPv6 address (no CIDR or %%zone), or dns:, dns_c:, dns_q:').format(mt.join(', '),portMax()));
+	if(mt.length)w.push(_('Match not loaded by qosify on line %s — ports 1-%d, one IPv4/IPv6 address (no CIDR or %%zone), or dns:, dns_c:, dns_q: (a dns:/ regex cannot start with *, +, ? or {)').format(mt.join(', '),portMax()));
+	// __qosify_map_set_entry() looks a pattern up as written but stores it in lower case.
+	if(up.length)w.push(_('Capital letters in the dns pattern on line %s — qosify drops such a pattern on every second reload, so write it in lower case').format(up.join(', ')));
 	if(bad.length)w.push(_('Unknown class/DSCP target: %s').format(bad.join(', '))+(NQB_OK===false&&bad.indexOf('NQB')>=0?' '+_('(this qosify build has no NQB)'):''));
 	return w;
 }
@@ -1351,21 +1526,37 @@ function ruleWarn(txt,names){
 var TCV=/^[A-Za-z0-9._ -]*$/;
 // The integer keys go through jshn's atoll(), which keeps only leading digits.
 var INTK=['timeout','prio_max_avg_pkt_len','bulk_trigger_pps','bulk_trigger_timeout'];
+// qosify keeps the flow keys in 8 and 16 bits, and qosify_map_gc() multiplies timeout
+// by 1000 in an int.
+var INTMAX={timeout:2147483,prio_max_avg_pkt_len:65535,bulk_trigger_pps:65535,bulk_trigger_timeout:255};
 function cfgLint(secs){
-	var w=[],cls=[],al=[],nc=0;
+	var w=[],cls=[],al=[],val=Object.create(null),nc=0;
 	secs.forEach(function(s){
 		if(s['.type']!=='class'&&s['.type']!=='alias')return;
 		nc++;
-		if(s['.name'])(s['.type']==='class'?cls:al).push(s['.name']);
+		if(!s['.name'])return;
+		// uci merges blocks of one name, and the last value wins.
+		if(val[s['.name']])nc--;
+		else (s['.type']==='class'?cls:al).push(s['.name']);
+		var v=val[s['.name']]=val[s['.name']]||{};
+		for(var k in s)if(s[k]!=='')v[k]=s[k];
 	});
 	// qosify.init sends class sections, then alias sections, in file order.
 	cls=cls.concat(al);
 	if(nc>CLASS_MAX)w.push({load:true,t:_('%d class and alias sections — qosify has %d class slots, so %s and the rules using them are dropped').format(nc,CLASS_MAX,cls.slice(CLASS_MAX).join(', ')||'-')});
+	// A class whose codepoint does not parse is freed and leaves its slot to the next one.
+	cls=cls.filter(function(c){
+		return ['ingress','egress'].every(function(k){var v=val[c][k]||val[c].value;return !v||dscpOk(v);});
+	}).slice(0,CLASS_MAX);
 	secs.forEach(function(s){
 		var t=s['.type'],n=s['.name']||t;
-		(s['.bad']||[]).forEach(function(k){w.push({hard:true,t:_('%s: %s cannot be checked — write it as one plain or fully quoted value, with no backslash').format(n,k)});});
+		(s['.bad']||[]).forEach(function(k){w.push({hard:true,t:_('%s: "%s" is refused by uci or cannot be checked — use config, option or list, names of letters, digits and _ not shared by two section types, and one plain or fully quoted value with no backslash').format(n,k)});});
 		if(t==='defaults'||t==='class'||t==='alias')INTK.forEach(function(k){
-			if(s[k]!=null&&s[k]!==''&&!/^\d+$/.test(String(s[k])))w.push({t:_('%s: %s "%s" is not a whole number — qosify.init passes it through atoll(), which keeps only the leading digits').format(n,k,s[k])});
+			// A timeout of -1 is ~0 in qosify: the entry does not expire.
+			if(s[k]==null||s[k]===''||(k==='timeout'&&String(s[k])==='-1'))return;
+			if(!/^-?\d+$/.test(String(s[k])))w.push({t:_('%s: %s "%s" is not a whole number — qosify.init passes it through atoll(), which keeps only the leading digits').format(n,k,s[k])});
+			else if(k==='timeout'&&+s[k]>INTMAX[k])w.push({t:_('%s: timeout %s is above %d — the timer in qosify overflows and the daemon can hang').format(n,s[k],INTMAX[k])});
+			else if(+s[k]<0||+s[k]>INTMAX[k])w.push({t:_('%s: %s %s is not from 0 to %d — qosify cuts it to a different value or ignores it').format(n,k,s[k],INTMAX[k])});
 		});
 		if(t==='interface'||t==='device'){
 			['bandwidth_up','bandwidth_down','bandwidth','mode','ingress_options','egress_options','options','overhead','overhead_encap','overhead_mpu'].forEach(function(k){
@@ -1378,6 +1569,7 @@ function cfgLint(secs){
 			});
 			['dscp_default_tcp','dscp_default_udp'].forEach(function(k){
 				if(s[k]!=null&&s[k]!==''&&!dscpOk(s[k],cls))w.push({t:_('%s: %s "%s" is not a class, codepoint or 0-63 — qosify ignores it').format(n,k,s[k])});
+				else if(s[k]&&cls.indexOf(String(s[k]).replace(/^\+/,''))<0)w.push({t:_('%s: %s "%s" marks nothing — in qosify only a class name here marks the traffic no rule matches').format(n,k,s[k])});
 			});
 		}
 		else if(t==='class'||t==='alias'){
@@ -1386,7 +1578,11 @@ function cfgLint(secs){
 				if(v&&!dscpOk(v))w.push({t:_('%s: %s "%s" is not a codepoint or 0-63 — qosify drops this class and the rules using it').format(n,k,v)});
 			});
 			['dscp_prio','dscp_bulk'].forEach(function(k){
-				if(s[k]!=null&&s[k]!==''&&!dscpOk(s[k],cls))w.push({t:_('%s: %s "%s" is not a class, codepoint or 0-63 — qosify ignores it').format(n,k,s[k])});
+				if(s[k]!=null&&s[k]!==''&&!dscpOk(s[k],cls))w.push({t:_('%s: %s "%s" is not a class, codepoint or 0-63 — qosify turns off dscp_prio and dscp_bulk detection for this class').format(n,k,s[k])});
+			});
+			// An unset dscp_bulk or dscp_prio is 0xff, which no class slot matches.
+			[['bulk_trigger_pps','dscp_bulk'],['prio_max_avg_pkt_len','dscp_prio']].forEach(function(p){
+				if(+s[p[0]]>0&&!s[p[1]])w.push({t:_('%s: %s is set without %s — qosify then leaves matching packets unmarked').format(n,p[0],p[1])});
 			});
 		}
 	});
@@ -1399,14 +1595,15 @@ function tx(v){return typeof v==='string'?[v]:v;}
 
 var noteSeen={};
 function notify(msg,kind){
-	var key=String(msg);
-	if(noteSeen[key])return null;
+	var key=String(msg),old=noteSeen[key];
+	// Only while it is on screen: Dismiss fades a note out, then removes it.
+	if(old&&old.isConnected&&!old.classList.contains('fade-out'))return null;
 	var n=ui.addNotification(null,E('p',{},tx(key)),kind||'info');
 	if(!n)return null;
-	noteSeen[key]=1;
+	noteSeen[key]=n;
 	var ms=(kind==='danger')?10000:(kind==='warning')?8000:5000;
 	setTimeout(function(){
-		delete noteSeen[key];
+		if(noteSeen[key]===n)delete noteSeen[key];
 		if(n&&n.parentNode)n.parentNode.removeChild(n);
 	},ms);
 	return n;
@@ -1418,18 +1615,18 @@ function badge(kind,t){return E('span',{'class':kind?'label '+kind:'label'},tx(t
 function desc(t){return E('div',{'class':'cbi-value-description'},tx(t));}
 function sdesc(t){return E('div',{'class':'cbi-section-descr'},tx(t));}
 function kvRow(k,v,id){return E('tr',{'class':'tr'},[E('td',{'class':'td left','width':'33%'},tx(k)),E('td',{'class':'td left','id':id||null},tx(v))]);}
-function kvTable(rows,id){return E('table',{'class':'table','id':id||null},rows);}
+function kvTable(rows,id,cls){return E('table',{'class':cls?'table '+cls:'table','id':id||null},rows);}
 function emRow(t){return E('tr',{'class':'tr placeholder'},E('td',{'class':'td'},E('em',{},tx(t))));}
 function emP(t){return E('p',{},E('em',{},tx(t)));}
 function gridTable(head,rows,empty){
-	return E('table',{'class':'table cbi-section-table'},[E('tr',{'class':'tr cbi-section-table-titles'},head.map(function(h){return E('th',{'class':'th'},h);}))]
-		.concat(rows.length?rows.map(function(r){return E('tr',{'class':'tr cbi-section-table-row'},r.map(function(c,i){return E('td',{'class':'td','data-title':head[i]},c);}));}):[emRow(empty)]));
+	return E('table',{'class':'table cbi-section-table'},[E('tr',{'class':'tr cbi-section-table-titles'},head.map(function(h,i){return E('th',{'class':i?'th':'th left'},h);}))]
+		.concat(rows.length?rows.map(function(r){return E('tr',{'class':'tr cbi-section-table-row'},r.map(function(c,i){return E('td',{'class':i?'td':'td left','data-title':head[i]},c);}));}):[emRow(empty)]));
 }
 // A section that folds, its open state kept for the browser session.
 function fold(id,title,kids,open){
 	var k='qosify.fold.'+id,st=null,d;
 	try{st=sessionStorage.getItem(k);}catch(e){}
-	d=E('details',{'class':'cbi-section','id':id,'open':(st==null?open:st==='1')?'':null},[E('summary',{},E('h3',{},title))].concat(kids));
+	d=E('details',{'class':'cbi-section qos-frame','id':id,'open':(st==null?open:st==='1')?'':null},[E('summary',{},E('h3',{},title)),E('div',{'class':'qos-in'},kids)]);
 	d.addEventListener('toggle',function(){try{sessionStorage.setItem(k,d.open?'1':'0');}catch(e){}});
 	return d;
 }
@@ -1451,11 +1648,23 @@ function colHead(cols,id){
 	return E('div',{'class':'qhead','id':id||null},colTable(cols,E('tr',{'class':'tr table-titles'},
 		cols.map(function(c){return E('th',{'class':c[2]?'th qn':'th left'},c[0]);}))));
 }
-// E() builds HTML elements; the tin donuts are SVG, which needs its namespace.
+// E() builds HTML elements; the Live graphs are SVG, which needs its namespace.
 function svgE(tag,attr){
 	var e=document.createElementNS('http://www.w3.org/2000/svg',tag);
 	for(var k in attr)e.setAttribute(k,attr[k]);
 	return e;
+}
+// Classes in one tin share its colour, so from the second on their lines are dashed.
+var LV_DASH=['7 4','2 3'];
+// The tin names tc prints; the other modes number them.
+var LV_TINS={diffserv4:['Bulk','Best Effort','Video','Voice'],diffserv3:['Bulk','Best Effort','Voice']};
+function liveSw(s){
+	return s.dash==null?E('span',{'class':'qos-sw','style':'background:'+s.color}):
+		E('span',{'class':'qos-sw qos-sw-ln','style':'border-color:'+s.color+';border-top-style:'+(!s.dash?'solid':s.dash%2?'dashed':'dotted')});
+}
+// w is a percentage; a figure above zero keeps a visible stub.
+function liveBar(w,color){
+	return E('div',{'class':'qos-lv-bar'},E('i',{'style':'width:'+(w>0?Math.max(w,1):0)+'%;background:'+color}));
 }
 function valRow(lbl,el){
 	var n=Array.isArray(el)?el[0]:el;
@@ -1476,6 +1685,12 @@ function fileMoved(el,st){
 	return el.dataset.mtime!==m||el.dataset.size!==z;
 }
 
+// Closes the progress dialog only while it is still the one shown: LuCI's login prompt,
+// or a dialog on the page opened meanwhile, may have replaced it.
+var busyBox=null;
+function busyModal(title,kids){busyBox=kids[0];return ui.showModal(title,kids);}
+function busyDone(){if(busyBox&&busyBox.isConnected)ui.hideModal();busyBox=null;}
+
 function confirmDialog(title,text,label,negative){
 	return new Promise(function(resolve){
 		var done=function(v){ui.hideModal();resolve(v);};
@@ -1490,6 +1705,11 @@ function confirmDialog(title,text,label,negative){
 	});
 }
 
+// Footstrap changes pages without a reload, so window outlives the view: one listener
+// for the open page, rather than one more per visit.
+var openPage=null;
+window.addEventListener('resize',function(){if(openPage)openPage.fitEditor();});
+
 return view.extend({
 	handleSaveApply:null,handleSave:null,handleReset:null,
 	currentTab:'ov',
@@ -1501,6 +1721,7 @@ return view.extend({
 		self.staged=new Map();
 		self.ruleFiles=null;
 		self.ruleName='';
+		CFG_BAD=false;
 		return Promise.all([
 			uci.load('qosify').catch(function(){return null;}).then(function(r){return r&&mqProbe().then(function(){return r;});}),
 			this.gatherCtx(true),
@@ -1521,10 +1742,10 @@ return view.extend({
 
 		var root=E('div',{'class':'cbi-map','id':'qos-app'});
 		root.appendChild(E('link',{'rel':'stylesheet','href':L.resource('view/qosify/qosify.css')+'?v=@VERSION@'}));
-		root.appendChild(E('h2',{},_('qosify')));
+		root.appendChild(E('h2',{},_('QoSify')));
 		root.appendChild(E('div',{'class':'cbi-map-descr'},_('Traffic shaping and DSCP classification via qosify')));
 
-		var names={ov:'overview',cf:'config',ru:'rules',ad:'advanced',st:'status',cn:'counters'};
+		var names={ov:'overview',cf:'config',ru:'rules',ad:'advanced',st:'status',cn:'counters',lv:'live'};
 		var hash=(location.hash||'').slice(1),want='ov',k;
 		for(k in names)if(names[k]===hash)want=k;
 
@@ -1534,6 +1755,7 @@ return view.extend({
 		 ['ru',_('Rules'),this.tabRules(ctx)],
 		 ['st',_('Status'),this.tabStatus(ctx)],
 		 ['cn',_('Counters'),this.tabCounters(ctx)],
+		 ['lv',_('Live'),this.tabLive()],
 		 ['ad',_('Advanced'),this.tabAdvanced(ctx)]].forEach(function(t){
 			var pane=t[2];
 			pane.setAttribute('data-tab',t[0]);
@@ -1541,12 +1763,13 @@ return view.extend({
 			if(t[0]===want)pane.setAttribute('data-tab-active','true');
 			pane.addEventListener('cbi-tab-active',function(){
 				self.currentTab=t[0];
-				try{history.replaceState(null,'','#'+names[t[0]]);}catch(e){}
+				try{history.replaceState(history.state,'','#'+names[t[0]]);}catch(e){}
 				// The Status tab costs a fork per active interface, so it is fetched
 				// when it is opened rather than on every page load; initTabGroup fires
 				// this from a requestAnimationFrame, so the pane is in the DOM.
 				if(t[0]==='st')self.refreshStatus();
 				if(t[0]==='cn')self.refreshCounters();
+				if(t[0]==='lv')self.startLive();
 				if(t[0]==='ru'){self.refreshDyn();self.refreshRuleFiles();}
 				if(t[0]==='ad')self.refreshRuleFiles();
 				self.fitEditor();
@@ -1556,7 +1779,7 @@ return view.extend({
 		root.appendChild(group);
 		ui.tabs.initTabGroup(group.childNodes);
 		this.currentTab=want;
-		window.addEventListener('resize',function(){self.fitEditor();});
+		openPage=this;
 		root.firstChild.addEventListener('load',function(){self.fitEditor();});
 
 		if(this.readonly){
@@ -1579,20 +1802,89 @@ return view.extend({
 		poll.add(function(){if(self.currentTab!=='ov'||self._n)return;return self.refreshOverview();});
 		poll.add(function(){if(self.currentTab!=='st'||self._n)return;return self.refreshStatus();});
 		poll.add(function(){if(self.currentTab!=='cn'||self._n)return;return self.refreshCounters();});
+		poll.add(function(){if(self.currentTab!=='lv'||self._n)return;return self.refreshLive();});
 		poll.add(function(){if(self.currentTab!=='ru'||self._n)return;return Promise.all([self.refreshDyn(),self.refreshRuleFiles()]);});
 	},
 
 	tabOverview:function(ctx){
 		return E('div',{'id':'qos-ov'},[
-			E('div',{'class':'cbi-section','id':'qos-svc-sect'},this.buildSvcSect(ctx)),
-			E('div',{'class':'cbi-section','id':'qos-qs-sect'},this.buildQsSect(ctx)),
-			E('div',{'class':'cbi-section','id':'qos-cfg-sect'},this.buildCfgSect(ctx)),
+			E('div',{'class':'qos-top','id':'qos-svc-sect'},this.buildSvcSect(ctx)),
+			E('div',{'class':'cbi-section qos-frame','id':'qos-qs-sect'},this.buildQsSect(ctx)),
+			E('div',{'class':'cbi-section qos-frame','id':'qos-cfg-sect'},this.buildCfgSect(ctx)),
 			this.buildSvcActs(ctx)
 		]);
 	},
 
+	// A 2 x 2 grid of boxes: Service and Rules, then each interface and the
+	// Counters. The table rows of the old Service table, split so each box stays
+	// short. The boxes are theme sections.
 	buildSvcSect:function(ctx){
-		return [E('h3',{},_('Service')),this.renderSvcTable(ctx)];
+		var n=this.svcNodes(ctx),files=ctx.files&&ctx.files.files,
+			nl=files&&!files.some(function(f){return f.loaded==null;})?files.filter(function(f){return f.loaded;}).length:null,
+			st=ctx.stats,mapN=st&&st.ebpf_map_entries!=null?Number(st.ebpf_map_entries).toLocaleString():'-';
+		function box(title,rows,extra){
+			return E('div',{'class':'cbi-section qos-frame'},[E('h3',{},title),kvTable(rows,null,'qos-svc-tbl')].concat(extra||[]));
+		}
+		return [E('div',{'class':'qos-two'},[
+			box(_('Service'),[
+				kvRow(_('Status'),n.run),
+				kvRow(_('Uptime'),n.up),
+				kvRow(_('Autostart'),n.auto),
+				kvRow(_('Init script'),n.init)
+			]),
+			box(_('Rules'),[
+				kvRow(_('Active rule set'),this.ruleSetNode(ctx)),
+				kvRow(_('Rules files'),nl==null?'-':badge(nl&&nl===files.length?'success':'warning',_('%d of %d loaded').format(nl,files.length))),
+				kvRow(_('Shaping'),n.shaped),
+				kvRow(_('Map entries'),mapN)
+			])
+		].concat(this.ifaceBoxes(ctx),[this.cntBox(ctx)]))];
+	},
+
+	// ubus call qosify status lists each interface and device with its ifname and
+	// whether ingress and egress are shaped; the rates come from the config, as
+	// qosify.init does: the direction's bandwidth, else bandwidth, else unlimited.
+	// Without the config section the rate is not known, so only yes is shown.
+	ifaceBoxes:function(ctx){
+		var out=[],seen={};
+		['interfaces','devices'].forEach(function(g){
+			var t=ctx.status&&ctx.status[g],k,e;
+			function sect(name){
+				return uci.sections('qosify',g==='devices'?'device':'interface').filter(function(x){return x.name===name&&!/^(1|on|true|yes|enabled)$/.test(x.disabled);}).pop()||null;
+			}
+			function dir(on,s,k2){
+				return !on?_('no'):!s?_('yes'):_('yes')+' - '+(s['bandwidth_'+k2]||s.bandwidth||_('unlimited'));
+			}
+			for(k in t){
+				e=t[k]||{};
+				var s=sect(k);
+				out.push(E('div',{'class':'cbi-section qos-frame'},[E('h3',{},tx((g==='devices'?_('Device %s'):_('Interface %s')).format(k))),
+					kvTable([
+						kvRow(_('State'),badge(e.active?'success':'danger',e.active?_('active'):_('inactive'))),
+						kvRow(_('Device'),E('code',{},[e.ifname||'-'])),
+						kvRow(_('Ingress'),dir(e.ingress,s,'down')),
+						kvRow(_('Egress'),dir(e.egress,s,'up'))
+					],null,'qos-svc-tbl'),
+					e.active&&e.ifname&&seen[e.ifname]?desc(_('Same device as %s: when either one goes down or is removed, qosify stops shaping %s until a restart.').format(seen[e.ifname],e.ifname)):'']));
+				if(e.active&&e.ifname)seen[e.ifname]=k;
+			}
+		});
+		return out;
+	},
+
+	// The busiest classes from get_stats, by packets, with their share, and the DNS
+	// cache. Only what the reply holds is shown: 24.10 sends one table per class at
+	// the top level, master a classes table, and some builds have no get_stats.
+	cntBox:function(ctx){
+		var st=ctx.stats,cls=st&&st.classes,k,rows=[],total=0,note=null;
+		if(st&&!cls){cls={};for(k in st)if(this.isCounter(st[k]))cls[k]=st[k];}
+		for(k in cls)if(cls[k]&&cls[k].packets!=null){rows.push([k,Number(cls[k].packets)||0]);total+=Number(cls[k].packets)||0;}
+		rows.sort(function(a,b){return b[1]-a[1]||(a[0]<b[0]?-1:1);});
+		if(st&&st.dns_cache)note=E('p',{'class':'qos-cn-note'},_('DNS cache: %d hits, %d misses').format(st.dns_cache.hits||0,st.dns_cache.misses||0));
+		return E('div',{'class':'cbi-section qos-frame qos-cnt'},[E('h3',{},[_('Counters'),' ',E('small',{},_('packets by class'))]),
+			gridTable([_('Class'),_('Packets'),_('Share')],rows.slice(0,4).map(function(r){
+				return [[r[0]],r[1].toLocaleString(),total?fmtShare(r[1]*100/total):'-'];
+			}),st?_('No counters yet'):ctx.running===false?_('qosify is not running'):_('get_stats did not answer'))].concat(note?[note]:[]));
 	},
 
 	buildCfgSect:function(ctx){
@@ -1603,6 +1895,11 @@ return view.extend({
 		var self=this;
 		var sn=ifSect();
 		var w=(sn&&uci.get('qosify',sn.id))||{};
+		// Save writes to the section shown here, whatever the config holds by then.
+		// Blank when the file is there but did not load: a save would clear the options in it.
+		self._qs={sn:sn,bw:w.bandwidth,blank:!uci.state.values.qosify&&(!ctx.files||!!ctx.files.config),dataset:{orig:'1'}};
+		// The form shows the last values that loaded, so a save asks first when these are not in the file.
+		stampFile(self._qs,CFG_BAD?null:ctx.cfgStat);
 		var enChecked=(w['.name']!=null&&!uciBool(w.disabled,false));
 		function chk(name,val){return E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'q-'+name,'data-q':name,'checked':val?'checked':null});}
 		function txt(name,val,ph){return E('input',{'type':'text','class':'cbi-input-text','id':'q-'+name,'data-q':name,'value':val||'','placeholder':ph||''});}
@@ -1621,7 +1918,7 @@ return view.extend({
 		}
 
 		var enBadge=E('span',{'id':'q-en-badge'});
-		this.updateEnBadge(enBadge,ctx,enChecked);
+		this.updateEnBadge(enBadge,ctx,enChecked,sn,w);
 		// qosify.init passes `option name` to add_interface(); without it the daemon
 		// gets an empty device and the section is never applied. Only `config
 		// interface` is named after the netifd interface; a `config device` names a
@@ -1646,7 +1943,7 @@ return view.extend({
 		syncOvh();
 		var grp=E('div',{'class':'qs-panes'},[
 			pane('qs-basic',_('Basic'),[
-				[_('QoS Enabled'),[E('span',{'class':'qs-ctl'},[chk('enabled',enChecked),' ',enBadge]),desc(_('Unticked sets disabled 1 and qosify skips this section.'))]],
+				[_('QoS Enabled'),[E('span',{'class':'qs-ctl'},[chk('enabled',enChecked),' ',enBadge]),desc(_('Untick to skip this interface. qosify won\'t shape it.'))]],
 				[isDev?_('Device'):_('Interface'),[txt('name',w.name||(sn?(isDev?'':sn.name):'wan'),_('e.g. %s').format(isDev?'eth0':'wan')),desc(isDev?_('Netdev to enable QoS on. Required.'):_('netifd interface to enable QoS on. Required.'))]],
 				[_('Upload bandwidth'),[txt('bw_up',w.bandwidth_up,bwPh),desc(_('Uplink bandwidth, same format as tc. Set just below line speed.'))]],
 				[_('Download bandwidth'),[txt('bw_down',w.bandwidth_down,bwPh),desc(_('Downlink bandwidth, same format as tc. Set just below line speed.'))]],
@@ -1666,7 +1963,7 @@ return view.extend({
 				[_('Minimum packet unit (MPU)'),[num('overhead_mpu',w.overhead_mpu,'--'),desc(_('Sent to CAKE as mpu, in bytes.'))]],
 				[_('VLAN tags'),[sel('overhead_vlan',w.overhead_vlan,['0','1','2'],'0'),desc(_('Sent to CAKE as ether-vlan, once per tag.'))]]
 			]),
-			pane('qs-advanced',_('Advanced'),[
+			pane('qs-advanced',_('More'),[
 				[_('Ingress CAKE options'),[txt('ing_opts',w.ingress_options,_('e.g. %s').format('triple-isolate memlimit 32mb')),desc(_('CAKE ingress options, space separated.'))]],
 				[_('Egress CAKE options'),[txt('egr_opts',w.egress_options,_('e.g. %s').format('wash')),desc(_('CAKE egress options, space separated.'))]],
 				[_('Common CAKE options'),[txt('opts',w.options,_('e.g. %s').format('overhead 46 memlimit 32mb')),desc(OPT_DESC.options)]]
@@ -1679,7 +1976,7 @@ return view.extend({
 		var wrap=E('div',{},grp);
 		ui.tabs.initTabGroup(grp.childNodes);
 		return [
-			E('h3',{},tx(_('%s quick settings').format(sn?sn.type+(sn.name?' '+sn.name:''):'interface wan'))),
+			E('h3',{},tx(_('Quick settings: %s').format(sn?sn.name||sn.type:'wan'))),
 			wrap,
 			E('div',{'class':'cbi-page-actions'},
 				E('button',{'class':'cbi-button cbi-button-apply','click':function(){return self.saveQuick();}},_('Save & Apply')))
@@ -1693,7 +1990,7 @@ return view.extend({
 		// Reload is the init script's reload_service(), a full ubus config push.
 		// Reload Rules re-reads the mapping files alone and leaves the qdiscs and
 		// interface config untouched -- what a rules edit actually needs.
-		[['start','cbi-button-apply',_('Start')],['restart','cbi-button-action',_('Restart')],
+		[['start','cbi-button-apply',_('Start')],['restart','',_('Restart')],
 		 ['reload','cbi-button-reload',_('Reload')],['maps','cbi-button-reload',_('Reload Rules'),1],
 		 ['stop','cbi-button-negative',_('Stop')]].forEach(function(b){
 			acts.appendChild(document.createTextNode(' '));
@@ -1756,8 +2053,11 @@ return view.extend({
 	applyService:function(){
 		var self=this;
 		return callServiceList('qosify').then(isRunning,function(){return null;}).then(function(run){
-			if(run==null)return callRcInit('qosify','restart').then(function(){return self.pushConfig();});
-			if(run)return callRcInit('qosify','reload');
+			function restart(){return callRcInit('qosify','restart').then(function(){return self.pushConfig();});}
+			if(run==null)return restart();
+			if(run)return callQosifyStatus().then(dropsShared,function(){return false;}).then(function(shared){
+				return shared?restart():callRcInit('qosify','reload');
+			});
 			return callRcInit('qosify','start').then(function(){
 				return self.waitForRunning(4000);
 			}).then(function(up){
@@ -1768,13 +2068,23 @@ return view.extend({
 		});
 	},
 
+	// applyService() starts a stopped qosify, so an action that does not say Apply only
+	// reaches a running one. Resolves with true when qosify got the change.
+	applyIfUp:function(){
+		var self=this;
+		return callServiceList('qosify').then(isRunning,function(){return true;}).then(function(run){
+			return run?self.applyService().then(function(){return true;}):false;
+		});
+	},
+
 	// qosify.init in 25.12 and master pushes its config from service_running(),
 	// which procd runs on its own, asynchronously, after the instance starts; on
 	// 24.10 service_started() does it. reload pushes it once the ubus object is
 	// up, so the config is in place before the shaping check reads the status;
-	// the same config again changes nothing.
+	// the same config again sets up the same shaping, though the class counters restart.
 	pushConfig:function(){
-		var n=10;
+		// 10 s, as long as qosify.init itself waits for the ubus object.
+		var n=25;
 		function tick(){
 			return callQosifyStatus().then(function(){return callRcInit('qosify','reload');},function(){
 				if(--n<=0)throw new Error(_('qosify did not appear on ubus, so its config was not applied — press Reload'));
@@ -1784,9 +2094,10 @@ return view.extend({
 		return tick();
 	},
 
-	updateEnBadge:function(el,ctx,enChecked){
-		if(ctx.active==null&&enChecked){el.className='label warning';dom.content(el,_('Status Unknown'));}
-		else if(ctx.active){el.className='label success';dom.content(el,_('Active'));}
+	updateEnBadge:function(el,ctx,enChecked,sn,w){
+		var active=sectActive(ctx.status,sn,w);
+		if(active==null&&(enChecked||!sn)){el.className='label warning';dom.content(el,_('Status Unknown'));}
+		else if(active){el.className='label success';dom.content(el,_('Active'));}
 		else if(ctx.running&&enChecked){el.className='label warning';dom.content(el,_('Enabled — Not Shaping (check config)'));}
 		else if(enChecked){el.className='label warning';dom.content(el,_('Enabled — Not Running'));}
 		else{el.className='label danger';dom.content(el,_('Disabled'));}
@@ -1820,67 +2131,42 @@ return view.extend({
 	ruleSetNode:function(ctx){
 		var a=activeRuleNames(ctx.files);
 		if(a==null)return badge('warning',_('Unknown'));
-		if(!a.length)return E('em',{},_('none'));
+		if(!a.length)return E('em',{},ctx.files.other?_('files outside /etc/qosify'):_('none'));
 		return E('span',{},a.map(function(x,i){return [i?', ':'',E('code',{},[x])];}).reduce(function(m,x){return m.concat(x);},[]));
 	},
 
-	// Status, then the per-interface rows from ubus call qosify status, which cost
-	// no forks, then the init script.
-	renderSvcTable:function(ctx){
-		var n=this.svcNodes(ctx),rows=[
-			kvRow(_('Status'),n.run),
-			kvRow(_('Uptime'),n.up),
-			kvRow(_('Autostart'),n.auto),
-			kvRow(_('Shaping'),n.shaped),
-			kvRow(_('Active rule set'),this.ruleSetNode(ctx))
-		];
-		['interfaces','devices'].forEach(function(g){
-			var t=ctx.status&&ctx.status[g],k,e;
-			for(k in t){
-				e=t[k]||{};
-				rows.push(kvRow((g==='devices'?_('device %s'):_('interface %s')).format(k),[
-					badge(e.active?'success':'danger',e.active?_('active'):_('inactive')),' ',
-					_('device: %s, ingress: %s, egress: %s').format(e.ifname||'-',e.ingress?_('yes'):_('no'),e.egress?_('yes'):_('no'))]));
-			}
-		});
-		rows.push(kvRow(E('code',{},'/etc/init.d/qosify'),n.init));
-		return kvTable(rows,'qos-svc-tbl');
-	},
-
-	// Rows follow the configured interfaces, so the table is swapped whole; it
-	// holds no input or focus.
+	// Rows follow the configured interfaces, so the boxes are swapped whole; they
+	// hold no input or focus.
 	updateSvcTable:function(ctx){
-		var t=$('qos-svc-tbl');
-		if(t)t.parentNode.replaceChild(this.renderSvcTable(ctx),t);
+		this.fillSect('qos-svc-sect',this.buildSvcSect(ctx));
 		this.svcButtons(ctx);
 	},
 
-	// The label is the state, so with the state unknown there is nothing to toggle.
+	// The label is the action, so with the state unknown there is nothing to toggle.
 	// The click reads _auto, so a tick that changes the state changes the action.
 	autoButton:function(ctx,el){
 		this._auto=ctx.enabled;
-		el.disabled=this.readonly||ctx.enabled==null;
+		el.disabled=this.readonly||ctx.enabled==null||!ctx.hasInit;
 		if(ctx.enabled==null){
 			el.className='cbi-button';
 			el.title=_('Autostart state unknown — rpcd did not answer');
 			dom.content(el,_('Unknown'));
 			return;
 		}
-		el.className='cbi-button '+(ctx.enabled?'cbi-button-positive':'cbi-button-negative');
-		el.title=ctx.enabled?_('Click to disable autostart'):_('Click to enable autostart');
-		dom.content(el,ctx.enabled?_('Enabled'):_('Disabled'));
+		el.className='cbi-button';
+		el.title=ctx.enabled?_('Autostart is on. Click to disable it.'):_('Autostart is off. Click to enable it.');
+		dom.content(el,ctx.enabled?_('Disable autostart'):_('Enable autostart'));
 	},
 
 	renderCfgFiles:function(ctx){
 		var self=this;
-		var cfgOk=(ctx.cfgOk!=null)?ctx.cfgOk:((ctx.cfgRaw||'').length>10&&HAS_CFG.test(ctx.cfgRaw||''));
-		var secN=uci.sections('qosify').length;
+		var secN=cfgCount();
 		function row(path,st,ok,n){
-			return [E('code',{},path),st?(ok?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):badge('danger',_('Missing')),
+			return [E('code',{},path),st?(ok?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):ctx.files?badge('danger',_('Missing')):badge('warning',_('Unknown')),
 				st?n:'-',st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-'];
 		}
 		return gridTable([_('File'),_('Status'),_('Entries'),_('Size'),_('Modified')],[
-			row(UCI_PATH,ctx.cfgStat,cfgOk,N_(secN,'%d section','%d sections').format(secN))
+			row(UCI_PATH,ctx.cfgStat,secN>0,N_(secN,'%d section','%d sections').format(secN))
 		].concat(ctx.files?ctx.files.files.map(function(file){
 			var state=self.ruleDrafts.get(file.name),c=RULE_COUNTS.get(file.name);
 			var n=state&&state.base!=null&&state.mtime===file.mtime&&state.size===file.size?countRules(state.original):
@@ -1955,7 +2241,7 @@ return view.extend({
 
 		// Each stanza type folds on its own; the option reference is read back out
 		// of the form, so the two can never disagree.
-		[[qadDef,'defaults','config defaults',null,''],
+		[[qadDef,'defaults','config defaults',_('dscp_prio, dscp_bulk, prio_max_avg_pkt_len, bulk_trigger_pps and bulk_trigger_timeout do nothing in config defaults on qosify up to 143d71d — set them in config class. dscp_default_tcp and dscp_default_udp mark traffic only when they name a class.'),''],
 		 [qadCls,'class','config class / config alias',_('Section name is the class name that rules and dscp_* values refer to. qosify.init reads config alias the same way as config class.'),''],
 		 [qadIf,'interface','config interface / config device',_('config device takes the same options, with name set to a netdev. nat defaults to 1 for interfaces and 0 for devices.'),'if.']
 		].forEach(function(p){
@@ -1967,11 +2253,11 @@ return view.extend({
 		qa.appendChild(fold('qos-qa-ref',_('Reference'),[
 			this.classRef('qos-cls-cfg'),
 			refBox(_('DSCP values'),_('DSCP codepoints: CS0–CS7, AF11–AF43, EF, VA, NQB, LE, DF (NQB needs qosify from June 2026; 24.10 and 25.12 do not have it). A raw value from 0 to 63 is accepted too, and any dscp_* value may also name a class. Prefix with + to override only when the DSCP field is zero (as described from qosify c698349; 24.10 and 25.12 do not honour it).'),[]),
-			refBox(_('Defaults'),_('Defaults qosify applies when a key is absent — interface: mode diffserv4, ingress 1, egress 1, nat 1, host_isolate 1, autorate_ingress 0, multiqueue 0. device: identical except nat 0. defaults: timeout 3600, dscp_default_tcp/udp CS0, dscp_prio/dscp_bulk/dscp_icmp unset, bulk_trigger_pps/bulk_trigger_timeout/prio_max_avg_pkt_len 0 (disabled).'),[])
+			refBox(_('Defaults'),_('Defaults qosify applies when a key is absent — interface: mode diffserv4, ingress 1, egress 1, nat 1, host_isolate 1, autorate_ingress 0, multiqueue 0. device: identical except nat 0. defaults: timeout 3600, dscp_default_tcp/udp unset (traffic no rule matches keeps its mark; only a class name here marks it), dscp_prio/dscp_bulk/dscp_icmp unset, bulk_trigger_pps/bulk_trigger_timeout/prio_max_avg_pkt_len 0 (disabled).'),[])
 		],false));
 		section.appendChild(qa);
 		section.addEventListener('toggle',function(){self.fitEditor();},true);
-		section.appendChild(this.editorSect('qos-config-ta',UCI_PATH,ctx.cfgRaw,ctx.cfgStat,function(){return self.clearCfg();},function(){return self.saveConfig();}));
+		section.appendChild(this.editorSect('qos-config-ta',UCI_PATH,[_('Config editor'),E('code',{},UCI_PATH)],ctx.cfgRaw,ctx.cfgStat,function(){return self.revertCfg();},function(){return self.saveConfig();},{'class':'qos-frame','id':'qos-cf-ed'}));
 		return section;
 	},
 
@@ -2012,13 +2298,14 @@ return view.extend({
 
 	// qosify.init runs add_class() over both `class` and `alias`, so alias names
 	// are equally valid rule targets and dscp_* values. ingress/egress fall back
-	// to `value`, mirroring "${ingress:-$value}" in add_class().
+	// to `value`, mirroring "${ingress:-$value}" in add_class(). A direction left
+	// unset is sent as an empty string, which qosify reads as 0, so it marks CS0.
 	getClasses:function(){
 		var arr=[];
 		['class','alias'].forEach(function(t){
 			uci.sections('qosify',t,function(s){
 				arr.push({name:s['.name'],alias:t==='alias',
-					ingress:s.ingress||s.value||'',egress:s.egress||s.value||'',
+					ingress:s.ingress||s.value||'CS0',egress:s.egress||s.value||'CS0',
 					dscp_prio:s.dscp_prio||'',dscp_bulk:s.dscp_bulk||'',
 					prio_max_avg_pkt_len:s.prio_max_avg_pkt_len||'',
 					bulk_trigger_pps:s.bulk_trigger_pps||'',
@@ -2065,7 +2352,8 @@ return view.extend({
 
 	// Sizes the open editor so the page fits the window. At the window's height the
 	// page overflows by exactly what sits above and below the editor, so the space
-	// left is the window less that: 2 * innerHeight - scrollHeight.
+	// left is the window less that. Material and footstrap's sidebar layout scroll a
+	// box inside the page, not the document, so the overflow is read there too.
 	// Measured on the next frame, never in the handler: ui.tabs.switchTab() walks the
 	// panes in document order and fires cbi-tab-active from inside that loop, so every
 	// pane after the new one is still data-tab-active when it runs. Coming back from
@@ -2081,19 +2369,23 @@ return view.extend({
 			var ta=$({cf:'qos-config-ta',ru:'qos-rules-ta'}[self.currentTab]),w=window.innerHeight;
 			if(!ta||!ta.offsetParent)return;
 			ta.style.height=w+'px';
-			ta.style.height=Math.max(160,2*w-document.documentElement.scrollHeight)+'px';
+			var over=document.documentElement.scrollHeight-w,e;
+			for(e=ta.parentNode;e!==document.body;e=e.parentNode)
+				if(/auto|scroll/.test(getComputedStyle(e).overflowY))over=Math.max(over,e.scrollHeight-e.clientHeight);
+			ta.style.height=Math.max(160,w-over)+'px';
 		});
 	},
 
-	editorSect:function(id,path,text,st,clear,save,attrs){
+	editorSect:function(id,label,title,text,st,revert,save,attrs){
 		// As text, not innerHTML, which decodes &amp; and the like in the file.
-		var ta=E('textarea',{'id':id,'class':'cbi-input-textarea','style':'width:100%','rows':28,'spellcheck':'false','wrap':'off'},[text||'']);
+		var ta=E('textarea',{'id':id,'class':'cbi-input-textarea','style':'width:100%','rows':28,'spellcheck':'false','wrap':'off','aria-label':label},[text||'']);
 		ta.dataset.orig=text||'';
 		stampFile(ta,st);
-		return sect(path,[
+		ta.addEventListener('input',this.syncRevert.bind(this));
+		return sect(title,[
 			ta,
 			E('div',{'class':'cbi-page-actions'},[
-				E('button',{'class':'cbi-button cbi-button-reset','click':clear},_('Clear')),' ',
+				E('button',{'class':'cbi-button','id':id+'-rv','disabled':'','click':revert},_('Revert')),' ',
 				E('button',{'class':'cbi-button cbi-button-apply','click':save},_('Save & Apply'))
 			])
 		],attrs);
@@ -2108,7 +2400,7 @@ return view.extend({
 		});
 		var qarCls=E('select',{'class':'cbi-input-select','id':'qar-cls','aria-label':'dscp'},this.getClasses().map(function(c){return E('option',{'value':c.name},[clsOpt(c)]);}));
 		var qr=[[_('match'),5,qarType],['',8,E('input',{'type':'text','class':'cbi-input-text','id':'qar-val','aria-label':_('value'),'placeholder':_('e.g. %s').format('4500')})],
-			['dscp',6,qarCls],['+',1,E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qar-prio','aria-label':_('Only override the DSCP value if it is zero')})],
+			['dscp',6,qarCls],['+',1,E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qar-prio','aria-label':plusHelp(),'title':plusHelp()})],
 			['',2,E('button',{'id':'qos-rule-add','class':'cbi-button cbi-button-add','click':function(){return self.qarAdd();}},_('Add'))]];
 		// Two folds side by side in look: Quick Add writes the rules file, Dynamic
 		// Entries the running daemon; the line under each title says which.
@@ -2122,48 +2414,47 @@ return view.extend({
 				['<ipaddr>',_('IPv4 address, e.g. 1.1.1.1')],
 				['<ipv6addr>',_('IPv6 address, e.g. ff01::1')],
 				['dns:<pattern>',_('fnmatch() pattern supporting * and ? as wildcard characters')],
-				['dns:/<regex>',_('POSIX.2 extended regular expression for matching hostnames. Only works if dns lookups are passed to qosify via the add_dns_host ubus call.')],
-				['dns_c:...',_('Like dns:... but only matches cname entries')],
-				['dns_q:...',_('Like dns:... but for the queried name (accepted by qosify, but not in its README)')],
-				['+<dscp>',_('Only override the DSCP value if it is zero')]
+				['dns:/<regex>',_('POSIX.2 extended regular expression for matching hostnames. For every dns: form qosify reads the DNS replies on the shaped device and the lookups dnsmasq reports; names resolved over DoH or DoT past the router are not seen.')],
+				['dns_c:...',_('Meant to match cname entries only; qosify up to 143d71d loads it like dns:...')],
+				['dns_q:...',_('Same as dns:... (accepted by qosify, but not in its README)')],
+				['+<dscp>',plusHelp()]
 			]),
 			this.classRef('qos-cls-ru')])
 		],false),this.dynSect()]));
 		section.addEventListener('toggle',function(){self.fitEditor();},true);
-		var select=E('select',{'id':'qos-rule-file','class':'cbi-input-select','data-ro-ok':'1',
+		var select=E('select',{'id':'qos-rule-file','class':'cbi-input-select','data-ro-ok':'1','aria-label':_('Rules file'),
 			'change':function(){return self.selectRule(this.value);}},this.ruleOptions());
 		select.value=this.ruleName;
 		select.disabled=!this.ruleFiles||!this.ruleFiles.files.length;
-		var editor=this.editorSect('qos-rules-ta',_('Rules editor'),'',null,
-			function(){return self.clearRules();},function(){return self.saveRules();},{'class':'qos-box','id':'qos-ru-ed'});
-		var controls={select:select,info:E('div',{'id':'qos-rule-info','aria-live':'polite'}),
+		var active=E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qos-rule-active','checked':'checked','data-ro-ok':'1'});
+		var editor=this.editorSect('qos-rules-ta',_('Rules editor'),[_('Rules editor'),select,
+			E('label',{'for':'qos-rule-active','title':_('qosify then loads only this file')},[active,' ',_('Make active on save')])],'',null,
+			function(){return self.revertRules();},function(){return self.saveRules();},{'class':'qos-frame','id':'qos-ru-ed'});
+		var controls={select:select,active:active,info:E('div',{'id':'qos-rule-info','aria-live':'polite'}),
 			text:editor.querySelector('textarea'),buttons:Array.from(editor.querySelectorAll('button'))};
 		controls.buttons.push(section.querySelector('#qos-rule-add'));
 		this.ruleControls=controls;
 		controls.text.setAttribute('data-ro-ok','1');
 		controls.text.addEventListener('input',function(){self.updateRuleDraft(controls.text.value);});
-		controls.active=E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qos-rule-active','checked':'checked','data-ro-ok':'1'});
-		var activeRow=E('div',{'class':'qos-ru-active'},[E('label',{'for':'qos-rule-active'},[controls.active,' ',
-			_('Make this the active rule set on Save & Apply (qosify then loads only this file)')])]);
-		editor.insertBefore(E('div',{'class':'qos-ru-head'},[valRow(_('Rules file'),select),activeRow,controls.info]),controls.text);
+		editor.insertBefore(controls.info,controls.text);
 		section.appendChild(editor);
 		this.renderRuleEditor(true);
 		return section;
 	},
 
 	// ubus call qosify add/remove. The entries live in the running daemon only:
-	// a reload keeps them, a restart drops them. dump lists them with user set, and
-	// one on a match from the files overrides it until it expires or is removed.
+	// a reload keeps them, a restart drops them. dump lists them with user set. One on
+	// a match from the files overrides it, and loses its timeout when they load again.
 	dynSect:function(){
 		var self=this,d=uci.sections('qosify','defaults')[0]||{};
-		var qr=[['match',4,E('select',{'class':'cbi-input-select','id':'qdy-type','aria-label':_('match')},DYN_KEYS.map(function(k){return E('option',{'value':k},k);}))],
+		var qr=[[_('match'),4,E('select',{'class':'cbi-input-select','id':'qdy-type','aria-label':_('match')},DYN_KEYS.map(function(k){return E('option',{'value':k},k);}))],
 			['',8,E('input',{'type':'text','class':'cbi-input-text','id':'qdy-val','aria-label':_('value'),'placeholder':_('e.g. %s').format('1.1.1.1')})],
 			['dscp',5,E('select',{'class':'cbi-input-select','id':'qdy-dscp','aria-label':'dscp'},this.getClasses().map(function(c){return c.name;}).concat(dscpList()).map(function(o){return E('option',{'value':o},[o]);}))],
-			['+',1,E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qdy-prio','aria-label':_('Only override the DSCP value if it is zero')})],
-			['timeout',4,E('input',{'type':'number','min':'1','class':'cbi-input-text','id':'qdy-tmo','aria-label':'timeout','placeholder':d.timeout||'3600'})],
+			['+',1,E('input',{'type':'checkbox','class':'cbi-input-checkbox','id':'qdy-prio','aria-label':plusHelp(),'title':plusHelp()})],
+			[_('timeout'),4,E('input',{'type':'number','min':'-1','max':INTMAX.timeout,'class':'cbi-input-text','id':'qdy-tmo','aria-label':_('timeout'),'placeholder':d.timeout||'3600'})],
 			['',2,E('button',{'class':'cbi-button cbi-button-add','click':function(){return self.dynAdd();}},_('Add'))]];
 		var f=fold('qos-dyn-sect',_('Dynamic Entries'),[
-			sdesc(_('Added to the running qosify at once and not saved: an entry expires after its timeout (the defaults timeout when left empty) and a qosify restart drops it. One on a match from the rules file overrides it until then.')),
+			sdesc(_('Added to the running qosify at once and not saved: a qosify restart drops it. A port or dns entry expires after its timeout (the defaults timeout when left empty); an address stays at least 300 s longer, and as long as it has traffic. One on a match from the rules file overrides that rule, and once the rules are loaded again it stays until you remove it.')),
 			colTable(qr,[E('tr',{'class':'tr cbi-section-table-titles'},qr.map(function(c){return E('th',{'class':'th','title':c[0]},c[0]);})),
 				E('tr',{'class':'tr cbi-section-table-row'},qr.map(function(c){return E('td',{'class':'td','data-title':c[0]},c[2]);}))]),
 			E('div',{'id':'qos-dyn'},emP(_('Loading...')))],false);
@@ -2175,13 +2466,19 @@ return view.extend({
 	// the value is checked here as the rules file is.
 	dynAdd:function(){
 		var self=this,k=$('qdy-type').value,v=trim($('qdy-val').value),c=$('qdy-dscp').value,t=trim($('qdy-tmo').value);
+		if(k==='dns')v=v.toLowerCase();
 		var ok=k==='ipv4'?ip4Ok(v):k==='ipv6'?ip6Ok(v):k==='dns'?/^\S+$/.test(v):portOk(v);
 		if(!ok){notify(_('"%s" is not a value qosify accepts for %s.').format(v,k),'danger');return;}
-		if(t&&!(/^\d+$/.test(t)&&+t>0)){notify(_('timeout must be a whole number of seconds above 0.'),'danger');return;}
+		if(t&&t!=='-1'&&!(/^\d+$/.test(t)&&+t>0&&+t<=INTMAX.timeout)){notify(_('timeout must be 1 to %d seconds, or -1 for never.').format(INTMAX.timeout),'danger');return;}
 		if(!c){notify(_('No classes defined. Add classes in the Config tab first.'),'danger');return;}
 		self.lock();
 		return callQosifyAdd.apply(null,[($('qdy-prio').checked?'+':'')+c,t?+t:undefined].concat(dynArgs(k,v))).then(function(){
-			$('qdy-val').value='';
+			if(trim($('qdy-val').value)===v)$('qdy-val').value='';
+			if(/_port$/.test(k)){
+				var q=v.split('-').map(dscpNum);
+				DYN_PORTS=new Set(DYN_PORTS);
+				for(var i=q[0];i<=q[q.length-1];i++)DYN_PORTS.add(k+i);
+			}
 			notify(_('Entry added.'),'info');
 		},function(e){notify(_('Add failed: %s').format(e),'danger');}).finally(function(){self.unlock();return self.refreshDyn(true);});
 	},
@@ -2201,9 +2498,9 @@ return view.extend({
 		// A forced refresh (after an add or remove) waits for the one in flight and
 		// then runs again, so it never reads a dump taken before the change.
 		if(self._dy)return self._dy.then(function(){return self.refreshDyn(true);});
-		self._dy=callServiceList('qosify').then(isRunning,function(){return null;}).then(function(run){
-			if(!run)return [run,null];
-			return callQosifyDump().then(function(r){return [run,r];},function(){return [run,null];});
+		self._dy=callServiceList('qosify').then(runSeen,function(){return null;}).then(function(run){
+			if(!run||!dumpFits(self.ruleFiles))return [run,null];
+			return askDump().then(function(r){return [run,r];});
 		}).then(function(d){self.fillDyn(box,d[0],d[1]);}).finally(function(){self._dy=null;});
 		return self._dy;
 	},
@@ -2214,10 +2511,12 @@ return view.extend({
 		var self=this,cols=[[_('type'),14],[_('match'),38],['dscp',14],[_('timeout'),14,1],['',10,1]],rows,sig;
 		if(!run||!r){
 			box.qosSig=null;
-			dom.content(box,emP(run==null?_('rpcd is not answering for qosify, so the service state is unknown.'):!run?_('qosify is not running. Start from the Overview tab.'):_('dump did not answer.')));
+			dom.content(box,emP(run==null?_('rpcd is not answering for qosify, so the service state is unknown.'):!run?_('qosify is not running. Start from the Overview tab.'):
+				!dumpFits(self.ruleFiles)?_('Not listed: the rules cover too many ports for dump to answer.'):_('dump did not answer.')));
 			return;
 		}
-		rows=(r.entries||[]).filter(function(e){return e&&e.user&&DYN_ARG[e.type];}).slice(0,MAP_ROWS+1);
+		rows=(r.entries||[]).filter(function(e){return e&&e.user&&DYN_ARG[e.type];})
+			.sort(function(a,b){return DYN_ORD[a.type]-DYN_ORD[b.type];}).slice(0,MAP_ROWS+1);
 		if(!rows.length){box.qosSig=null;dom.content(box,emP(_('No dynamic entries.')));return;}
 		sig=rows.map(function(e){return [e.type,e.addr,e.dscp,e.file].join(',');}).join('\n');
 		if(box.qosSig!==sig){
@@ -2246,55 +2545,50 @@ return view.extend({
 
 	tabAdvanced:function(ctx){
 		var self=this;
-		var box={'class':'qos-box'};
+		var box={'class':'qos-frame'};
 		return E('div',{'id':'qos-ad'},[
 			sect(_('Config and rules files'),[
-				sdesc(_('Make a rules file active, download, upload over or delete it. qosify loads the active rules file only; %s is the base set and cannot be deleted.').format(DEFAULT_RULES)),
+				sdesc(_('qosify loads only the active rules file. %s cannot be deleted.').format(DEFAULT_RULES)),
 				E('div',{'id':'qos-ad-files'},[self.fileTable(ctx.files)]),
 				E('div',{'class':'cbi-page-actions'},[
 					self.newRuleButton(),' ',
-					E('button',{'class':'cbi-button cbi-button-apply','id':'qos-ad-apply','disabled':'','click':function(){return self.applyStaged();}},_('Upload & Apply')),' ',
-					E('button',{'class':'cbi-button cbi-button-action','data-ro-ok':'1','click':function(){
+					E('button',{'class':'cbi-button cbi-button-apply','id':'qos-ad-apply','disabled':'','title':_('Pick a file with Upload first'),'click':function(){return self.applyStaged();}},_('Upload & Apply')),' ',
+					E('button',{'class':'cbi-button','data-ro-ok':'1','click':function(){
 						var button=this;
 						button.disabled=true;
 						return self.downloadBackup().finally(function(){button.disabled=false;});
 					}},_('Download all configs (.zip)')),' ',
 					self.restoreButton()
 				])
-			],{'class':'qos-box','id':'qos-ad-bk'}),
-			sect(_('Maintenance'),[
-				sdesc(_('Re-runs the daemon\'s own device pass.')),
-				gridTable([_('Action'),_('Description')],[
-					[_('Re-check devices'),_('Every shaped section is looked up again, one whose device now exists is started and one whose device has gone is stopped. Nothing is reported back by the call — the result shows in the Service table on the Overview tab.')]
-				]),
-				E('div',{'class':'cbi-page-actions'},
-					E('button',{'class':'cbi-button cbi-button-action','id':'qos-btn-chkdev','click':function(){return self.checkDevices();}},_('Check Devices')))
+			],{'class':'qos-frame','id':'qos-ad-bk'}),
+			E('div',{'class':'qos-two'},[sect(_('Maintenance'),[
+				E('div',{'class':'qos-inline'},[
+					E('span',{'class':'qos-inline-txt'},_('Starts shaping on new devices and stops it on missing ones.')),
+					E('button',{'class':'cbi-button cbi-button-action','id':'qos-btn-chkdev','click':function(){return self.checkDevices();}},_('Check Devices'))
+				])
 			],box),
 			sect(_('Defaults'),[
-				sdesc(_('Restore qosify defaults and make %s the only active rules file. Other rules files stay on disk. Shaping is left disabled.').format(DEFAULT_RULES)),
-				gridTable([_('File'),_('Replaced with')],[
-					[E('code',{},UCI_PATH),_('qosify package template')],
-					[E('code',{},RULES_PATH),_('qosify package template')]
-				]),
-				E('div',{'class':'cbi-page-actions'},
-					E('button',{'class':'cbi-button cbi-button-negative','click':function(){return self.resetDefaults();}},_('Reset')))
-			],box)
+				E('div',{'class':'qos-inline'},[
+					E('span',{'class':'qos-inline-txt'},_('Overwrites the config and %s. Shaping is left disabled.').format(DEFAULT_RULES)),
+					E('button',{'class':'cbi-button cbi-button-negative','click':function(){return self.resetDefaults();}},_('Reset'))
+				])
+			],box)])
 		]);
 	},
 
 	useRuleFile:function(name){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Saving'),[E('p',{},_('Switching the active rule set and reloading qosify...'))]);
+		busyModal(_('Saving'),[E('p',{},_('Switching the active rule set and reloading qosify...'))]);
+		var written=false;
 		return self.activateRules(name).then(function(){
-			return self.applyService();
+			written=true;
+			return self.applyIfUp();
 		}).then(function(){
-			ui.hideModal();
 			notify(_('%s is now the active rule set.').format(name),'info');
 		}).catch(function(e){
-			ui.hideModal();
-			notify(_('Could not switch rule set: %s').format(e),'danger');
-		}).then(function(){return self.refreshOverview();}).finally(function(){self.unlock();});
+			notify(written||e.written?_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e):_('Could not switch rule set: %s').format(e),'danger');
+		}).then(function(){return self.refreshOverview();}).finally(function(){busyDone();self.unlock();});
 	},
 
 	// The default file is never deleted, so deleting the only active file falls back
@@ -2305,32 +2599,39 @@ return view.extend({
 			_('%s is deleted from the router and cannot be restored. Download it first if you need a copy.').format(RULES_DIR+name),
 			_('Delete'),true).then(function(go){
 			if(!go)return null;
-			var a=activeRuleNames(self.ruleFiles)||[];
+			var on=true,written=false;
 			self.lock();
-			ui.showModal(_('Deleting'),[E('p',{},_('Deleting %s and reloading qosify...').format(name))]);
-			return Promise.resolve(a.length===1&&a[0]===name?self.activateRules(DEFAULT_RULES):null).then(function(){
+			busyModal(_('Deleting'),[E('p',{},[_('Deleting %s and reloading qosify...').format(name)])]);
+			// Read now: the Advanced tab is not polled, so the list on screen can be old.
+			return listConfigs().then(function(index){
+				var a=activeRuleNames(index);
+				on=!a||a.indexOf(name)>=0;
+				return a&&a.length===1&&on?self.activateRules(DEFAULT_RULES):null;
+			}).then(function(){
 				return callFileDelete(name);
 			}).then(function(){
+				written=true;
 				self.ruleDrafts.delete(name);
 				RULE_COUNTS.delete(name);
-				return self.applyService();
+				// Not for a file qosify does not load.
+				if(on)return self.applyIfUp();
 			}).then(function(){
-				ui.hideModal();
 				notify(_('%s deleted.').format(name),'info');
 			}).catch(function(e){
-				ui.hideModal();
-				notify(_('Could not delete %s: %s').format(name,e),'danger');
-			}).then(function(){return self.refreshOverview();}).finally(function(){self.unlock();});
+				notify(written?_('%s was deleted, but qosify could not apply it: %s').format(name,e):_('Could not delete %s: %s').format(name,e.written?_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e):e),'danger');
+			}).then(function(){return self.refreshOverview();}).finally(function(){busyDone();self.unlock();});
 		});
 	},
 
 	fileTable:function(index){
 		var self=this,act=activeRuleNames(index)||[],known=activeRuleNames(index)!=null;
-		function btn(label,cls,off,fn){
-			return E('button',{'class':'cbi-button '+cls+' qos-fbtn','disabled':off||self.readonly?'':null,'click':fn},label);
+		function btn(label,cls,off,fn,lbl){
+			var tip=lbl?lbl:null;
+			return E('button',{'class':'cbi-button '+cls+' qos-fbtn','disabled':off||self.readonly?'':null,'title':tip,'aria-label':tip,'click':fn},label);
 		}
 		function row(name,path,status,entries,st,rules){
-			var on=rules&&act.indexOf(name)>=0;
+			// Make active leaves this file as the only one, so it stays on offer while several are loaded.
+			var on=rules&&act.length===1&&act[0]===name;
 			var canUp=name==='qosify'||name===DEFAULT_RULES||RULE_SLOT.test(name);
 			var fi=E('input',{'type':'file','style':'display:none','change':function(){
 				var f=fi.files[0];
@@ -2338,23 +2639,23 @@ return view.extend({
 				if(f)self.stageFile(name,f);
 			}});
 			var picked=self.staged.get(name);
-			if(picked)status=E('span',{},[status,' ',E('em',{'title':picked.name},_('→ %s').format(picked.name)),' ',
-				E('button',{'class':'cbi-button qos-fclr','title':_('Remove this file from the upload'),'click':function(){self.stageFile(name,null);}},'×')]);
-			return [E('code',{},path),status,entries,st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-',
+			if(picked)status=E('span',{},[status,' ',E('em',{'title':picked.name},[_('→ %s').format(picked.name)]),' ',
+				E('button',{'class':'cbi-button qos-fclr','title':_('Remove this file from the upload'),'aria-label':_('Remove this file from the upload'),'click':function(){self.stageFile(name,null);}},'×')]);
+			return [E('code',{},[path]),status,entries,st?fmtSize(st.size):'-',st?fmtMtime(st.mtime):'-',
 				E('span',{'class':'qos-facts'},[
 					// Only a rules file in /etc/qosify can be active; the config row keeps an
 					// empty slot so the other buttons stay in their columns.
-					rules?btn(on?_('Active'):_('Make active'),'cbi-button-action',on||!known,function(){return self.useRuleFile(name);}):
+					rules?btn(on?_('Active'):_('Make active'),'cbi-button-action'+(on?' qos-fon':''),on||!known||!rulePattern(name),function(){return self.useRuleFile(name);},on?_('%s is the active rules file').format(name):_('Make %s active').format(name)):
 						E('span',{'class':'qos-fbtn qos-fgap','aria-hidden':'true'}),
 					self.dlBtn(name),
-					fi,btn(_('Upload'),'',!canUp,function(){fi.click();}),
-					btn(_('Delete'),'cbi-button-negative',!rules||name===DEFAULT_RULES,function(){return self.deleteRuleFile(name);})
+					fi,btn(_('Upload'),'',!canUp,function(){fi.click();},_('Upload over %s').format(name==='qosify'?UCI_PATH:name)),
+					btn(_('Delete'),'cbi-button-negative',!rules||name===DEFAULT_RULES,function(){return self.deleteRuleFile(name);},name===DEFAULT_RULES?_('%s is the base set and cannot be deleted').format(name):_('Delete %s').format(name))
 				])];
 		}
-		self.staged.forEach(function(f,name){
-			if(name!=='qosify'&&!(index&&index.files.some(function(x){return x.name===name;})))self.staged.delete(name);
+		if(index)self.staged.forEach(function(f,name){
+			if(name!=='qosify'&&!index.files.some(function(x){return x.name===name;}))self.staged.delete(name);
 		});
-		var secN=uci.sections('qosify').length,rows=[row('qosify',UCI_PATH,index&&index.config?badge('success',_('Valid')):badge('danger',_('Missing')),
+		var secN=cfgCount(),rows=[row('qosify',UCI_PATH,index&&index.config?(secN?badge('success',_('Valid')):badge('warning',_('Found (empty or invalid)'))):index?badge('danger',_('Missing')):badge('warning',_('Unknown')),
 			N_(secN,'%d section','%d sections').format(secN),index&&index.config,false)];
 		if(index)index.files.forEach(function(file){
 			var c=RULE_COUNTS.get(file.name),n=c&&c.size===file.size&&c.mtime===file.mtime?c.n:null;
@@ -2395,7 +2696,7 @@ return view.extend({
 			_('Upload and apply'),true).then(function(go){
 			if(!go)return null;
 			self.lock();
-			ui.showModal(_('Uploading'),[E('p',{},_('Reading and validating files...'))]);
+			busyModal(_('Uploading'),[E('p',{},_('Reading and validating files...'))]);
 			var data={};
 			return Promise.all(items.map(function(it){
 				return readUpload(it[1]).then(function(d){
@@ -2407,48 +2708,58 @@ return view.extend({
 				return self.writeFiles(items.map(function(it){return [it[0],data[it[0]]];}));
 			}).then(function(warns){
 				self.staged.clear();
-				ui.hideModal();
-				notify(_('%s uploaded, qosify reloaded.').format(items.map(function(it){return configPath(it[0]);}).join(' & ')),'info');
+				notify((warns.applied?_('%s uploaded, qosify reloaded.'):_('%s uploaded.')).format(items.map(function(it){return configPath(it[0]);}).join(' & ')),'info');
 				warns.forEach(function(t){notify(t,'warning');});
 			}).catch(function(e){
-				ui.hideModal();
-				notify(_('Upload failed: %s').format(e),'danger');
+				if(e.saved&&e.saved.length===items.length)self.staged.clear();
+				notify(e.saved?e.message:_('Upload failed: %s').format(e),'danger');
 			}).then(function(){
 				return self.refreshAll();
-			}).finally(function(){self.unlock();self.stagedUi();});
+			}).finally(function(){busyDone();self.unlock();self.stagedUi();});
 		});
 	},
 
 	// Writes checked [name,text] pairs, the config first, and reloads qosify once.
-	// Resolves with the rule warnings to show.
+	// Resolves with the rule warnings to show, with .applied set when qosify was reloaded.
+	// An error after the first write has the written names in .saved and in its message.
 	writeFiles:function(list){
-		var self=this,warns=[],reload=false,defaults=false,config=false;
-		var a=activeRuleNames(self.ruleFiles);
+		var self=this,warns=[],done=[],config=false;
 		return list.reduce(function(p,it){
 			return p.then(function(){
 				var name=it[0],d=it[1];
 				if(name==='qosify'){
-					reload=config=true;
-					return callUciRevert('qosify').then(function(){return restoreConfig('qosify',d);}).then(function(){
-						uci.unload('qosify');
-						return uci.load('qosify');
+					config=true;
+					// Reverted after the write: uci cannot load, or revert, a broken or missing file.
+					return restoreConfig('qosify',d).then(function(){
+						done.push(name);
+						return callUciRevert('qosify');
+					}).then(function(){
+						return reloadUci();
 					});
 				}
 				ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
-				if(name===DEFAULT_RULES)defaults=true;
-				else if(!a||a.indexOf(name)>=0)reload=true;
 				return restoreConfig(name,d).then(function(){
+					done.push(name);
 					self.ruleDrafts.delete(name);
 					RULE_COUNTS.delete(name);
 				});
 			});
 		},Promise.resolve()).then(function(){
-			// An uploaded default rule set replaces the active set, as Reset does,
-			// unless a config came with it: that config names the set to load.
-			if(defaults&&!config)return self.activateRules(DEFAULT_RULES,true);
+			// The default rule set uploaded on its own replaces the active set, as Reset does.
+			if(list.length===1&&list[0][0]===DEFAULT_RULES)return self.activateRules(DEFAULT_RULES,true);
 		}).then(function(){
-			if(reload||defaults)return self.applyService();
-		}).then(function(){return warns;});
+			// Read after the writes: a glob in list defaults can match a new file as well.
+			// With the list unknown, qosify is reloaded.
+			return config?null:listConfigs().catch(function(){return null;});
+		}).then(function(index){
+			var a=activeRuleNames(index);
+			if(!a||list.some(function(it){return a.indexOf(it[0])>=0;}))
+				return self.applyService().then(function(){warns.applied=true;});
+		}).then(function(){return warns;}).catch(function(e){
+			if(!done.length)throw e;
+			var msg=done.length<list.length?_('%s was saved but the rest was not, and qosify was not reloaded: %s'):_('%s was saved, but qosify could not apply it: %s');
+			throw Object.assign(new Error(msg.format(done.map(configPath).join(', '),e.message||e),{cause:e}),{saved:done});
+		});
 	},
 
 	// A backup .zip holds etc/config/qosify and etc/qosify/*.conf, maybe under a
@@ -2470,17 +2781,17 @@ return view.extend({
 		try{
 			if(f.size>1048576)throw new Error(_('File too large (max 1MB)'));
 			var decoder=new TextDecoder('utf-8',{fatal:true}),seen={};
-			var entries=await zip.read(await f.arrayBuffer(),64,65536);
+			var entries=await zip.read(await f.arrayBuffer(),64,MAX_FILE,restoreName);
 			entries.forEach(function(e){
-				var p=e.path.replace(/\\/g,'/'),m=p.match(/(?:^|\/)etc\/(?:config\/(qosify)|qosify\/([^/]+))$/);
-				var name=m?(m[1]||m[2]):null;
-				if(!name||(name!=='qosify'&&name!==DEFAULT_RULES&&!RULE_SLOT.test(name))){skipped.push(e.path);return;}
+				var name=restoreName(e.path);
+				if(!name){skipped.push(e.path);return;}
 				if(seen[name])throw new Error(_('%s is in the ZIP more than once.').format(configPath(name)));
 				seen[name]=true;
 				var d;
 				try{d=decoder.decode(e.bytes).replace(/\r\n/g,'\n');}
 				catch(err){throw new Error(_('%s: %s').format(configPath(name),_('Binary content rejected')),{cause:err});}
-				if(!d.length)throw new Error(_('%s: %s').format(configPath(name),_('Empty file')));
+				// A rules file can be saved empty in the editor, so a backup can hold one.
+				if(!d.length&&name==='qosify')throw new Error(_('%s: %s').format(configPath(name),_('Empty file')));
 				var v=name==='qosify'?validateUci(d):validateRules(d);
 				if(v)throw new Error(configPath(name)+': '+v);
 				list.push([name,d]);
@@ -2498,24 +2809,28 @@ return view.extend({
 		var go=await confirmDialog(_('Restore from .zip'),
 			_('From %s: %s.').format(f.name,paths)+' '+
 			_('These files on the router are replaced and qosify is reloaded. Other rules files are kept. Download a copy first if you need one.')+
+			(skipped.length?' '+_('Left out of the restore: %s').format(skipped.join(', '))+'.':'')+
 			(dirty?' '+_('Unsaved changes to a file in the Rules editor are discarded.'):''),
 			_('Restore and apply'),true);
 		if(!go)return;
 		self.lock();
-		ui.showModal(_('Restoring'),[E('p',{},_('Writing files and reloading qosify...'))]);
+		busyModal(_('Restoring'),[E('p',{},_('Writing files and reloading qosify...'))]);
 		try{
 			var warns=await self.writeFiles(list);
-			ui.hideModal();
-			notify(_('%s restored, qosify reloaded.').format(paths),'info');
+			notify((warns.applied?_('%s restored, qosify reloaded.'):_('%s restored.')).format(paths),'info');
 			if(skipped.length)notify(_('Left out of the restore: %s').format(skipped.join(', ')),'warning');
 			warns.forEach(function(t){notify(t,'warning');});
 		}
 		catch(e){
-			ui.hideModal();
-			notify(_('Restore failed: %s').format(e.message||e),'danger');
+			notify(e.saved?e.message:_('Restore failed: %s').format(e.message||e),'danger');
 		}
-		try{await self.refreshAll();}
-		finally{self.unlock();}
+		try{
+			await self.refreshAll();
+			// The restored config can name a rules file that was left out.
+			var act=activeRuleNames(self.ruleFiles);
+			if(skipped.length&&act&&!act.length)notify(_('No rules file in /etc/qosify is active. Use Make active to load one.'),'warning');
+		}
+		finally{busyDone();self.unlock();}
 	},
 
 	freeSlots:function(){
@@ -2543,12 +2858,12 @@ return view.extend({
 	newRuleDialog:function(f){
 		var self=this;
 		var base=f.name.replace(/^\d+-/,'').replace(/\.conf$/i,'').replace(/[^A-Za-z0-9._+ -]/g,'-')||'rules';
-		var slot=E('select',{'class':'cbi-input-select'},self.freeSlots().map(function(n){return E('option',{'value':n},n);}));
-		var nm=E('input',{'type':'text','class':'cbi-input-text','value':base});
+		var slot=E('select',{'class':'cbi-input-select','id':'qos-new-slot'},self.freeSlots().map(function(n){return E('option',{'value':n},n);}));
+		var nm=E('input',{'type':'text','class':'cbi-input-text','id':'qos-new-name','value':base});
 		ui.showModal(_('Upload new rules file'),[
 			E('p',{},_('Saved in /etc/qosify as NN-name.conf. Files load in number order, after %s.').format(DEFAULT_RULES)),
-			E('div',{'class':'cbi-value'},[E('label',{'class':'cbi-value-title'},_('Slot')),slot]),
-			E('div',{'class':'cbi-value'},[E('label',{'class':'cbi-value-title'},_('Name')),nm]),
+			E('div',{'class':'cbi-value'},[E('label',{'class':'cbi-value-title','for':'qos-new-slot'},_('Slot')),slot]),
+			E('div',{'class':'cbi-value'},[E('label',{'class':'cbi-value-title','for':'qos-new-name'},_('Name')),nm]),
 			E('div',{'class':'right'},[
 				E('button',{'class':'cbi-button','click':function(){ui.hideModal();}},_('Cancel')),' ',
 				E('button',{'class':'cbi-button cbi-button-action','click':function(){
@@ -2564,21 +2879,31 @@ return view.extend({
 	createRule:function(name,f){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Uploading'),[E('p',{},_('Reading and validating %s...').format(f.name))]);
-		var warns=[];
+		busyModal(_('Uploading'),[E('p',{},[_('Reading and validating %s...').format(f.name)])]);
+		var warns=[],on=false,written=false;
 		return readUpload(f).then(function(d){
 			var e=validateRules(d);
 			if(e)throw new Error(e);
 			ruleWarn(d,self.getClasses().map(function(c){return c.name;})).forEach(function(t){warns.push(t);});
-			return restoreConfig(name,d);
+			// The free slots can be out of date, and restore replaces a file of that name.
+			return listConfigs().then(function(index){
+				if(index.files.some(function(x){return x.name===name;}))throw new Error(_('%s already exists.').format(RULES_DIR+name));
+				return restoreConfig(name,d);
+			});
 		}).then(function(){
-			ui.hideModal();
-			notify(_('%s uploaded. It is not active yet: use Make active to load it.').format(RULES_DIR+name),'info');
+			written=true;
+			return listConfigs();
+		}).then(function(index){
+			// The stock list defaults /etc/qosify/*.conf matches the new file as well.
+			var a=activeRuleNames(index);
+			on=a?a.indexOf(name)>=0:null;
+			return on?self.applyIfUp():null;
+		}).then(function(sent){
+			notify((sent?_('%s uploaded, qosify reloaded.'):on===false?_('%s uploaded. It is not active yet: use Make active to load it.'):_('%s uploaded.')).format(RULES_DIR+name),'info');
 			warns.forEach(function(t){notify(t,'warning');});
 		}).catch(function(e){
-			ui.hideModal();
-			notify(_('Upload failed: %s').format(e),'danger');
-		}).then(function(){return self.refreshAll();}).finally(function(){self.unlock();});
+			notify(written?_('%s was saved, but qosify could not apply it: %s').format(RULES_DIR+name,e):_('Upload failed: %s').format(e),'danger');
+		}).then(function(){return self.refreshAll();}).finally(function(){busyDone();self.unlock();});
 	},
 
 	downloadBlob:function(b,name){
@@ -2594,7 +2919,8 @@ return view.extend({
 
 	dlBtn:function(name){
 		var self=this;
-		return E('button',{'class':'cbi-button cbi-button-action','data-ro-ok':'1','click':function(){
+		var tip=_('Download %s').format(name==='qosify'?UCI_PATH:name);
+		return E('button',{'class':'cbi-button cbi-button-action','data-ro-ok':'1','title':tip,'aria-label':tip,'click':function(){
 			return readConfig(name).then(function(file){
 				self.downloadBlob(new Blob([configBytes(file.data)],{type:'application/octet-stream'}),name);
 			}).catch(function(e){
@@ -2639,9 +2965,9 @@ return view.extend({
 
 	tabStatus:function(ctx){
 		var section=E('div',{'id':'qos-st'});
-		var fs1=sect(_('qosify-status'));
+		var fs1=sect('qosify-status',[],{'class':'qos-frame'});
 		var body=E('div',{'id':'qos-st-body'},[
-			E('pre',{'id':'qos-st-pre','style':'display:none'}),
+			E('pre',{'id':'qos-st-pre','style':'display:none'},E('code')),
 			E('div',{'id':'qos-st-msg'})
 		]);
 		this.fillStatus(body,ctx);
@@ -2655,12 +2981,11 @@ return view.extend({
 	// qosify_map_stats() at the top level, one table per class, packets only.
 	// Only what the reply contains is rendered.
 	isCounter:function(v){return !!v&&typeof v==='object'&&(v.packets!=null||v.bytes!=null);},
-	// qosify_map_get_ebpf_entry_count() sums the IPv4 and IPv6 address maps only.
-	// One line under the class bars; 1501e09 sends none of these, so there is none.
+	// One line under the class table, beside the figures in the tiles; 1501e09
+	// sends none of these, so there is none.
 	infoNodes:function(st){
 		var out=[];
 		function add(k,v){out.push(out.length?' · ':'',E('code',{},k),' '+v);}
-		if(st.ebpf_map_entries!=null)add('ebpf_map_entries',String(st.ebpf_map_entries));
 		if(st.last_reload_time)add('last_reload_time',fmtMtime(st.last_reload_time));
 		if(st.dns_cache)add('dns_cache','size %d, hits %d, misses %d'.format(st.dns_cache.size||0,st.dns_cache.hits||0,st.dns_cache.misses||0));
 		return out.length?E('p',{'class':'qos-cn-info'},out):null;
@@ -2689,32 +3014,22 @@ return view.extend({
 		this.getClasses().forEach(function(c){m[c.name]=dscpRank(self.dscpVal(c.egress||c.ingress));});
 		return m;
 	},
-	// DNS rows, the most traffic first by the measure, then by dscpRank(). Entries
+	// DNS rows, the most bytes first, then by dscpRank(). Entries
 	// added over ubus (user, no file) carry a timeout and follow the file entries,
-	// so the MAP_ROWS cut falls on them. With one CAKE mode a row's bar takes the
-	// colour of the tin its dscp lands in.
+	// so the MAP_ROWS cut falls on them.
 	mapRows:function(entries,dns){
-		var rows=[],dyn=[],cls=this.dscpRanks(),self=this,f=this.cnPk?'packets':'bytes',
-			m=this.cakeModes(),mode=m.length===1&&MODES.indexOf(m[0])>=0?m[0]:null,i,e,a,rk,t;
+		var rows=[],dyn=[],cls=this.dscpRanks(),self=this,i,e,a,rk;
 		for(i=0;i<entries.length;i++){
 			e=entries[i]||{};
 			if(e.type!=='dns')continue;
 			a=(e.user&&!e.file)?dyn:rows;
 			rk=String(e.dscp==null?'':e.dscp).replace(/^\+/,'');
-			t=mode?this.tinOf(mode,rk):-1;
 			a.push({type:e.type,addr:e.addr,dscp:e.dscp,file:!!e.file,user:!!e.user,
-				timeout:e.timeout,ix:a.length,n:dns&&dns[e.addr]?Number(dns[e.addr][f])||0:0,
-				color:mode?(t<0?CN_NONE:TIN_COLORS[mode][t]):'',
+				timeout:e.timeout,ix:a.length,n:dns&&dns[e.addr]?Number(dns[e.addr].bytes)||0:0,
 				rk:cls[rk]!=null?cls[rk]:dscpRank(self.dscpVal(rk))});
 		}
 		function byTraffic(x,y){return y.n-x.n||y.rk-x.rk||x.ix-y.ix;}
 		return rows.sort(byTraffic).concat(dyn.sort(byTraffic));
-	},
-	// The tin a class or codepoint lands in under mode, a class by its egress
-	// codepoint as the class bars place it; -1 for a value qosify would reject.
-	tinOf:function(mode,d){
-		var c=this.getClasses().filter(function(x){return x.name===d;})[0],v=this.dscpVal(c?c.egress||c.ingress:d);
-		return v<0?-1:+TIN_MAP[mode].charAt(v);
 	},
 	// dns is the get_stats dns table keyed by pattern; a pattern with no traffic is
 	// omitted from it, so it is zero once the table exists.
@@ -2724,9 +3039,10 @@ return view.extend({
 	// qosify adds and expires address entries for DNS results all the time, and
 	// with the total in it the table was rebuilt on nearly every tick. While it
 	// holds, the traffic and timeout cells and the footer are set in place.
+	mapShown:function(){return this._mapAll?MAP_ROWS:MAP_TOP;},
 	mapSig:function(rows){
-		var out=String(rows.length),i,r;
-		for(i=0;i<rows.length&&i<MAP_ROWS;i++){
+		var out=String(rows.length)+(this._mapAll?'a':'t'),i,r;
+		for(i=0;i<rows.length&&i<this.mapShown();i++){
 			r=rows[i];
 			out+='\n'+[r.addr,r.dscp,r.file,r.user,r.timeout!=null].join(',');
 		}
@@ -2739,35 +3055,44 @@ return view.extend({
 	// padded by the scrollbar width so the columns line up.
 	mapNodes:function(rows){
 		var cells=this._mapCells=[],wcol=rows.some(function(r){return r.timeout!=null;}),
-			cols=[['dns',30],['dscp',12],[_('file / user'),10],['',15],[_('hits / packets / bytes'),28,1]];
-		if(wcol)cols.push(['timeout',12,1]);
-		var trs=rows.slice(0,MAP_ROWS).map(function(r){
-			var src=[],a=String(r.addr!=null?r.addr:'-'),c={f:E('div'),t:E('td',{'class':'td qn'}),w:wcol?E('td',{'class':'td qn'}):null};
+			cols=[[_('Pattern'),36],[_('DSCP'),14],[_('File / user'),12],[_('Hits / packets / bytes'),33,1]];
+		if(wcol)cols.push([_('Timeout'),12,1]);
+		var self=this,trs=rows.slice(0,this.mapShown()).map(function(r){
+			var src=[],a=String(r.addr!=null?r.addr:'-'),c={t:E('td',{'class':'td qn'}),w:wcol?E('td',{'class':'td qn'}):null};
 			if(r.file)src.push('file');
 			if(r.user)src.push('user');
 			cells.push(c);
-			return E('tr',{'class':'tr'},[E('td',{'class':'td','title':a},E('code',{},[a])),
-				E('td',{'class':'td'},[r.dscp||'-']),E('td',{'class':'td'},src.join(', ')||'-'),
-				E('td',{'class':'td'},E('div',{'class':'cbi-progressbar'},c.f)),c.t,c.w||'']);
+			return E('tr',{'class':'tr'},[E('td',{'class':'td left','title':a},E('code',{},[a])),
+				E('td',{'class':'td left'},[r.dscp||'-']),E('td',{'class':'td left'},src.join(', ')||'-'),
+				c.t,c.w||'']);
 		});
-		return E('div',{'class':'qbox'},[colHead(cols,'qos-cn-map-head'),E('div',{'id':'qos-cn-map-box'},colTable(cols,trs))]);
+		return E('div',{'class':'qbox'+(this._mapAll?' qos-map-all':'')},[colHead(cols,'qos-cn-map-head'),E('div',{'id':'qos-cn-map-box'},colTable(cols,trs)),
+			E('div',{'class':'qos-cn-foot'},[E('span',{'id':'qos-cn-map-cnt'}),
+				rows.length>MAP_TOP?E('button',{'class':'cbi-button','id':'qos-cn-map-more','click':function(){
+					self._mapAll=!self._mapAll;
+					self._mapSig=null;
+					self.fillMap(self._mapDump,self._cnStats&&self._cnStats.dns);
+					var b=$('qos-cn-map-more');
+					if(b)b.focus();
+				}},self._mapAll?_('Show top %d').format(MAP_TOP):_('Show all')):''])]);
 	},
 
-	// Bars are linear against the busiest row shown, a non-zero row kept at 1%.
 	mapValues:function(rows,dns){
-		var lg=$('qos-cn-map-sect-title'),t,max=0;
-		rows.slice(0,MAP_ROWS).forEach(function(r){if(r.n>max)max=r.n;});
+		var lg=$('qos-cn-map-sect-title'),t;
 		(this._mapCells||[]).forEach(function(c,i){
 			var r=rows[i],e=(dns&&dns[r.addr])||{},t,w;
 			t=!dns?'-':[Number(e.hits||0).toLocaleString(),Number(e.packets||0).toLocaleString(),'%1024.2mB'.format(e.bytes||0)].join(' / ');
 			w=r.timeout!=null?'%t'.format(r.timeout):'-';
 			if(c.t.textContent!==t)c.t.textContent=t;
 			if(c.w&&c.w.textContent!==w)c.w.textContent=w;
-			c.f.style.width=(max&&r.n?Math.max(r.n/max*100,1):0).toFixed(2)+'%';
-			c.f.style.background=r.color;
 		});
 		t=rows.length>MAP_ROWS?_('DNS Entries (%d of %d)').format(MAP_ROWS,rows.length):_('DNS Entries (%d)').format(rows.length);
 		if(lg&&lg.textContent!==t)lg.textContent=t;
+		var cnt=$('qos-cn-map-cnt'),
+			ct=rows.length<=MAP_TOP?_('%d entries').format(rows.length):
+				!this._mapAll?_('Top %d of %d').format(MAP_TOP,rows.length):
+				rows.length>MAP_ROWS?_('First %d of %d, scroll for more').format(MAP_ROWS,rows.length):_('%d entries, scroll for more').format(rows.length);
+		if(cnt&&cnt.textContent!==ct)cnt.textContent=ct;
 		var mb=$('qos-cn-map-box'),mh=$('qos-cn-map-head');
 		if(mb&&mh)mh.style.paddingRight=Math.max(0,mb.offsetWidth-mb.clientWidth)+'px';
 	},
@@ -2779,51 +3104,477 @@ return view.extend({
 	// rather than a quiet period: 25.12 and 24.10 (1501e09) have none, so dump is
 	// not called and DNS Entries stays hidden, and it shows by itself on any build
 	// that gains the table. fillMap() skips the rebuild while its signature is
-	// unchanged, so the one-entry-per-port dump costs a compare, not a redraw.
-	refreshCounters:function(){
+	// unchanged, so the one-entry-per-port dump costs a compare, not a redraw. Past
+	// DUMP_PORTS dump is not called, and the dns table lists the rules with traffic.
+	refreshCounters:function(force){
 		var self=this;
-		if(self.currentTab!=='cn'||self._cn)return Promise.resolve();
-		self._cn=true;
-		return Promise.all([
+		if(self.currentTab!=='cn'||(self._cn&&!force))return Promise.resolve();
+		// As in refreshDyn(), a forced refresh runs again after the one in flight.
+		if(self._cn)return self._cn.then(function(){return self.refreshCounters(true);});
+		self._cn=Promise.all([
 			callServiceList('qosify').catch(function(){return null;}),
 			callQosifyStats().catch(function(){return null;})
 		]).then(function(d){
-			var ctx={running:d[0]?isRunning(d[0]):null,stats:d[1]};
+			var ctx={running:d[0]?runSeen(d[0]):null,stats:d[1]};
 			self._cnStats=ctx.running?ctx.stats:null;
 			if(ctx.stats)self._cnDns=ctx.stats.dns!=null;
 			nqbSeen(ctx.stats);
 			self.fillCounters(ctx);
-			return Promise.all([self._cnDns?callQosifyDump().catch(function(){return null;}):null,ctx.running,
+			return Promise.all([self._cnDns&&dumpFits(self.ruleFiles)?askDump():null,ctx.running,
 				ctx.running&&!self.readonly?L.resolveDefault(fs.exec('/usr/sbin/qosify-status',[]),null):null]);
 		}).then(function(r){
+			var dns=self._cnStats&&self._cnStats.dns;
+			if(!r[0]&&dns&&!dumpFits(self.ruleFiles))
+				r[0]={entries:Object.keys(dns).map(function(k){return {type:'dns',addr:k,dscp:dns[k].dscp};})};
 			self.fillTins(r[1],r[2]);
-			self.fillMap(r[0],self._cnStats&&self._cnStats.dns,r[1]);
-		}).finally(function(){self._cn=false;});
+			self.fillMap(r[0],dns,r[1]);
+		}).finally(function(){self._cn=null;});
+		return self._cn;
 	},
 
-	// The measure, in the Traffic by CAKE Tin title, picks bytes or packets for
-	// the donuts, bars and shares; the tables keep both figures.
+	// Tables only; the graphs are on the Live tab.
 	tabCounters:function(){
 		var self=this;
 		return E('div',{'id':'qos-cn'},[
-			sect([_('Traffic by CAKE Tin'),E('span',{'id':'qos-cn-measure'},[E('label',{'for':'qos-cn-unit'},_('Measure')),
-				E('select',{'id':'qos-cn-unit','class':'cbi-input-select','change':function(ev){self.cnPk=ev.target.value==='packets';self.redrawCounters();}},
-					[E('option',{'value':'bytes'},_('Bytes')),E('option',{'value':'packets'},_('Packets'))])])],E('div',{'id':'qos-cn-tins'},emP(_('Loading...'))),{'id':'qos-cn-tin-sect','style':'display:none'}),
-			sect(_('Traffic by Class'),[E('div',{'id':'qos-cn-msg'}),E('div',{'id':'qos-cn-bars'}),
-				E('p',{'id':'qos-cn-note','class':'qos-cn-info','style':'display:none'},[_('qosify reports packets only per class.')]),
-				E('div',{'id':'qos-cn-info'})]),
-			sect(_('DNS Entries'),E('div',{'id':'qos-cn-map'},emP(_('Loading...'))),{'id':'qos-cn-map-sect','style':'display:none'}),
-			sect(_('Traffic by DSCP'),E('div',{'id':'qos-cn-dscp'}),{'id':'qos-cn-dscp-sect','style':'display:none'}),
-			E('div',{'class':'cbi-page-actions'},E('button',{'class':'cbi-button cbi-button-negative','id':'qos-btn-cnreset','disabled':'',
-				'click':function(){return self.resetCounters();}},_('Reset counters')))
+			E('div',{'id':'qos-cn-tiles','class':'qos-cn-tiles','style':'display:none'}),
+			E('div',{'class':'qos-cn-pair','id':'qos-cn-tins','style':'display:none'}),
+			E('div',{'class':'qos-cn-pair'},[
+				sect(_('Traffic by Class'),[E('div',{'id':'qos-cn-msg'}),E('div',{'id':'qos-cn-cls'}),
+					E('p',{'id':'qos-cn-note','class':'qos-cn-info','style':'display:none'},[_('qosify reports packets only per class.')]),
+					E('div',{'id':'qos-cn-info'}),
+					E('div',{'class':'cbi-page-actions','id':'qos-cn-acts'},
+						E('button',{'class':'cbi-button cbi-button-negative','id':'qos-btn-cnreset','disabled':'',
+							'click':function(){return self.resetCounters();}},_('Reset counters')))
+				],{'id':'qos-cn-cls-sect','class':'qos-frame'}),
+				sect(_('Traffic by DSCP'),E('div',{'id':'qos-cn-dscp'}),{'id':'qos-cn-dscp-sect','class':'qos-frame','style':'display:none'})]),
+			sect(_('DNS Entries'),E('div',{'id':'qos-cn-map'},emP(_('Loading...'))),{'id':'qos-cn-map-sect','class':'qos-frame','style':'display:none'})
 		]);
 	},
 
-	// A new measure draws again from the last replies, with no new calls.
-	redrawCounters:function(){
-		this.drawBars();
-		this.drawTins();
-		if(this._cnDns)this.fillMap(this._mapDump,this._cnStats&&this._cnStats.dns);
+	// Live: rates from successive reads of the CAKE tin counters (qosify-status)
+	// and get_stats, drawn while the tab is open. The readings are kept in the page
+	// between tab switches and go when it is reloaded. A rate needs two
+	// reads, so the first one only sets the baseline. Without write access there is
+	// no qosify-status, so only the class graph and the DNS cache are drawn.
+	tabLive:function(){
+		var self=this,lv=this._lv={samples:[],prev:null,win:60,dir:null,hov:null,paused:false,busy:false,stats:null};
+		function seg(id,opts,pick){
+			return E('span',{'class':'qos-lv-seg','id':id},opts.map(function(o){
+				return E('button',{'class':'cbi-button','type':'button','data-ro-ok':'1','data-v':o[0],'click':function(){pick(o[0]);self.liveDraw();}},o[1]);
+			}));
+		}
+		function card(id,title,cls,hover){
+			var b=E('div',{'class':'qos-lv-bd','id':'qos-lv-'+id+'-b'});
+			if(hover){
+				['pointerdown','pointermove'].forEach(function(n){
+					b.addEventListener(n,function(ev){lv.hov={id:id,x:ev.clientX};self.liveHover();});
+				});
+				// A finger always leaves, so a tap keeps the readout until the next tap elsewhere.
+				b.addEventListener('pointerleave',function(ev){if(ev.pointerType!=='touch'){lv.hov=null;self.liveHover();}});
+			}
+			return E('div',{'class':'cbi-section qos-frame'+(cls?' '+cls:''),'id':'qos-lv-'+id},[
+				E('h3',{},[title,' ',E('small',{'id':'qos-lv-'+id+'-u'}),E('span',{'class':'qos-lv-chips','id':'qos-lv-'+id+'-l'})]),b]);
+		}
+		return E('div',{'id':'qos-lv','pointerdown':function(ev){
+			if(lv.hov&&!ev.target.closest('#qos-lv-'+lv.hov.id+'-b')){lv.hov=null;self.liveHover();}
+		}},[
+			E('div',{'class':'qos-lv-top'},[
+				E('span',{'class':'qos-lv-state','id':'qos-lv-state'}),
+				seg('qos-lv-dir',[['ingress',_('Download')],['egress',_('Upload')]],function(v){lv.dir=v;}),
+				seg('qos-lv-win',[[60,_('1 min')],[300,_('%d min').format(5)],[600,_('%d min').format(10)]],function(v){lv.win=v;}),
+				E('button',{'class':'cbi-button','type':'button','data-ro-ok':'1','id':'qos-lv-pause','click':function(){
+					lv.paused=!lv.paused;
+					self.liveDraw();
+				}},_('Pause'))
+			]),
+			E('div',{'id':'qos-lv-msg'}),
+			E('div',{'class':'qos-lv-kpi','id':'qos-lv-kpi'}),
+			card('tp',_('Throughput by tin'),'',true),
+			E('div',{'class':'qos-lv-row','id':'qos-lv-row'},[
+				card('tr',_('Traffic by tin')),card('dl',_('Queue delay and drops')),card('pk',_('Packets per class'),'',true),card('ca',_('DNS cache'))
+			]),
+			card('sh',this.readonly?_('Share by class'):_('Share by tin and class')),
+			E('p',{'class':'qos-lv-note'},_('The graphs fill in while this tab is open. Nothing is stored on the router.'))
+		]);
+	},
+
+	// The readings are kept while the page is open, so the graphs are there at once
+	// when the tab is opened again. The first read is followed by a quick second one,
+	// as a rate needs two.
+	startLive:function(){
+		var self=this,lv=this._lv;
+		lv.hov=null;
+		lv.paused=false;
+		this.liveDraw();
+		return this.refreshLive().then(function(){setTimeout(function(){self.refreshLive();},2000);});
+	},
+
+	// A page in the background reads nothing, so it costs the router nothing.
+	refreshLive:function(){
+		var self=this,lv=this._lv;
+		if(self.currentTab!=='lv'||lv.paused||lv.busy||document.hidden)return Promise.resolve();
+		lv.busy=true;
+		return Promise.all([
+			callServiceList('qosify').catch(function(){return null;}),
+			callQosifyStats().catch(function(){return null;})
+		]).then(function(d){
+			var running=d[0]?isRunning(d[0]):null;
+			return Promise.all([running,running?d[1]:null,
+				running&&!self.readonly?L.resolveDefault(fs.exec('/usr/sbin/qosify-status',[]),null):null]);
+		}).then(function(r){
+			self.liveSample(r[0],r[1],r[2]);
+		}).finally(function(){lv.busy=false;});
+	},
+
+	// One reading turned into a sample against the one before it: bytes, bits per
+	// second and drops per tin and direction, with tc's average delay as read;
+	// packets per second per class; DNS cache hits and lookups. A counter that went
+	// down (a reload or reset) gives no rate. After a gap of two minutes there is
+	// no sample, and the lines break there.
+	liveSample:function(running,stats,exec){
+		var lv=this._lv,now=Date.now(),cur={t:now,dir:{},pk:{},dns:null},prev=lv.prev,m=this.cakeModes(),
+			mode=m.length===1&&MODES.indexOf(m[0])>=0?m[0]:null,tins=this.readonly?[]:this.cakeTins(exec&&exec.stdout),s,dt,c;
+		lv.running=running;
+		// An unanswered call says nothing about qosify, so the graphs stay up.
+		if(running==null){this.liveDraw();return;}
+		// Neither does a qosify-status without output: the next reading spans the gap.
+		if(running&&prev&&Object.keys(prev.dir).length&&!(exec&&exec.stdout)&&now-prev.t<30000){this.liveDraw();return;}
+		lv.stats=stats;
+		if(!running){lv.samples=[];lv.prev=null;this.liveDraw();return;}
+		tins.forEach(function(g){
+			var two=tins.filter(function(x){return x.dir===g.dir;}).length>1;
+			cur.dir[g.dir]=(cur.dir[g.dir]||[]).concat(g.map(function(r){
+				return {name:two?g.mode+' '+r.name:r.name,color:r.color,bytes:r.bytes||0,drops:r.drops||0,delay:r.delay};}));
+		});
+		if(stats)this.classTotals(stats,mode).forEach(function(r){cur.pk[r.name]={pk:r.pk,color:r.color,tin:r.tin,mark:r.mark};});
+		c=stats&&stats.dns_cache;
+		if(c)cur.dns={hits:c.hits||0,all:(c.hits||0)+(c.misses||0)};
+		// Two reads close together would turn a few packets into a spike.
+		if(prev&&now-prev.t<1000)return;
+		lv.prev=cur;
+		if(prev&&(dt=(now-prev.t)/1000)>0&&dt<120){
+			s={t:now,dir:{},pk:{},dns:null};
+			Object.keys(cur.dir).forEach(function(d){
+				var p=prev.dir[d];
+				if(p&&p.length===cur.dir[d].length&&cur.dir[d].every(function(r,i){return r.bytes>=p[i].bytes;}))s.dir[d]=cur.dir[d].map(function(r,i){
+					var n=Math.max(0,r.bytes-p[i].bytes);
+					return {name:r.name,color:r.color,bytes:n,bps:n*8/dt,drop:Math.max(0,r.drops-p[i].drops),delay:r.delay};});
+			});
+			Object.keys(cur.pk).forEach(function(k){
+				var n;
+				if(!prev.pk[k]||cur.pk[k].pk<prev.pk[k].pk)return;
+				n=Math.max(0,cur.pk[k].pk-prev.pk[k].pk);
+				s.pk[k]={color:cur.pk[k].color,tin:cur.pk[k].tin,mark:cur.pk[k].mark,n:n,pps:n/dt};
+			});
+			if(cur.dns&&prev.dns&&cur.dns.all>=prev.dns.all)s.dns={hits:Math.max(0,cur.dns.hits-prev.dns.hits),all:cur.dns.all-prev.dns.all};
+			lv.samples.push(s);
+			while(lv.samples.length&&lv.samples[0].t<now-660000)lv.samples.shift();
+		}
+		this.liveDraw();
+	},
+
+	// The graphs are built again on every sample; they are small SVG and the tab
+	// is only open while someone looks at it. The switch picks the direction for
+	// everything but the two current rates, the DNS cache and the classes. The last
+	// read alone gives the delays and the running totals; the rest waits, in a box of
+	// its normal size, for a sample in the window.
+	liveDraw:function(){
+		var lv=this._lv,self=this,smp=lv.samples,read=lv.prev,last=smp[smp.length-1],t1=read?read.t:Date.now(),
+			vis=smp.filter(function(x){return x.t>=t1-lv.win*1000;}),run=lv.running,st=$('qos-lv-state'),wait=_('Collecting data...'),
+			span=lv.win<120?_('last min'):_('last %d min').format(lv.win/60),dir,rows,sums,pk={},all={},m=this.cakeModes();
+		if(!st)return;
+		dir=lv.dir||(read&&!read.dir.ingress&&read.dir.egress?'egress':'ingress');
+		rows=(read&&read.dir[dir])||[];
+		// After a long pause the newest sample is old, so it says nothing about now.
+		if(last&&last.t!==t1)last=null;
+		function at(x){var a=x.dir[dir];return a&&a.length===rows.length?a:null;}
+		function total(x,d){return !x||!x.dir[d]?null:x.dir[d].reduce(function(p,r){return p+r.bps;},0);}
+		function pressed(id,v){Array.prototype.forEach.call($(id).childNodes,function(b){
+			var on=b.getAttribute('data-v')===String(v);
+			b.className='cbi-button'+(on?' cbi-button-action':'');
+			b.setAttribute('aria-pressed',String(on));
+		});}
+		function show(id,on){$(id).style.display=on?'':'none';}
+		st.className='qos-lv-state'+(lv.paused||!run?' off':'');
+		st.textContent=lv.paused?_('Paused'):run?_('Updating every %d seconds').format(+(L.env&&L.env.pollinterval)||5):'';
+		$('qos-lv-pause').textContent=lv.paused?_('Resume'):_('Pause');
+		pressed('qos-lv-dir',dir);
+		pressed('qos-lv-win',lv.win);
+		dom.content($('qos-lv-msg'),run===false?E('div',{'class':'alert-message warning'},_('qosify is not running. Start from the Overview tab.')):
+			run===null?E('div',{'class':'alert-message warning'},_('rpcd is not answering for qosify, so the service state is unknown.')):
+			self.readonly?emP(_('The tin graphs need write access to read the CAKE counters.')):'');
+		show('qos-lv-dir',!self.readonly);
+		show('qos-lv-kpi',!self.readonly&&run!==false&&(!read||rows.length));
+		show('qos-lv-tp',!self.readonly&&run!==false);
+		show('qos-lv-tr',!self.readonly);
+		show('qos-lv-dl',!self.readonly);
+		show('qos-lv-row',run!==false);
+		show('qos-lv-ca',run!==false&&lv.stats&&lv.stats.dns_cache);
+		show('qos-lv-sh',run!==false);
+		// The tins and rows the config makes likely, for the size of an empty box.
+		m=m.length===1&&TIN_COLORS[m[0]]?m[0]:'diffserv4';
+		this.getClasses().forEach(function(c){all[c.name]={packets:0};});
+		all=this.classTotals({classes:all},m).map(function(r){return r.tin;});
+		all=all.length+all.filter(function(t,i){return t>=0&&all.indexOf(t)===i;}).length;
+		$('qos-lv').style.setProperty('--qos-tins',rows.length||TIN_COLORS[m].length);
+		$('qos-lv').style.setProperty('--qos-rows',Math.min(16,all));
+		// The boxes shown share the row, and on a narrower page the graph has its own.
+		$('qos-lv-row').className='qos-lv-row qos-lv-row'+((self.readonly?1:3)+($('qos-lv-ca').style.display?0:1));
+		function none(id,t){
+			var b=$('qos-lv-'+id+'-b');
+			b.qosMap=null;
+			b.classList.remove('qos-lv-list');
+			b.classList.add('qos-lv-wait');
+			dom.content(b,emP(t));
+			dom.content($('qos-lv-'+id+'-l'),'');
+			$('qos-lv-'+id+'-u').textContent='';
+		}
+		['tp','tr','dl','sh','pk'].forEach(function(i){$('qos-lv-'+i+'-b').classList.remove('qos-lv-wait');});
+		this.liveKpis(vis,last,dir,rows,total);
+		// The key is there while the graph waits, so the title keeps its height.
+		function key(a){dom.content($('qos-lv-tp-l'),a.map(function(r){return E('span',{},[liveSw(r),r.name,E('b',{},'-')]);}));}
+		if(run===false||!read){
+			['tp','tr','dl','sh','pk'].forEach(function(i){none(i,wait);});
+			key(TIN_COLORS[m].map(function(c,i){return {name:(LV_TINS[m]||[])[i]||'Tin '+i,color:c};}).reverse());
+			return;
+		}
+
+		if(!rows.length)['tp','tr','dl'].forEach(function(i){none(i,_('No CAKE tin statistics.'));});
+		else{
+			sums=rows.map(function(r,i){
+				return vis.reduce(function(p,x){var a=at(x);if(a){p.bytes+=a[i].bytes;p.drops+=a[i].drop;}return p;},
+					{name:r.name,color:r.color,delay:r.delay,bytes:0,drops:vis.length?0:null});
+			});
+			this.liveTins(sums,span);
+			if(vis.length){
+				this.liveChart('tp',rows.map(function(r,i){
+					return {name:r.name,color:r.color,fill:true,get:function(x){var a=at(x);return a?a[i].bps:null;}};
+				}),vis,t1,fmtRate,rateUnit);
+				this.liveDonut(sums,total(last,dir));
+				$('qos-lv-tr-u').textContent=span;
+			}else{
+				none('tp',wait);
+				none('tr',wait);
+				key(rows);
+			}
+		}
+		this.liveCache(vis,t1,span);
+		if(this.liveShare(vis,rows))$('qos-lv-sh-u').textContent=vis.length?span:_('since start');
+		else none('sh',_('No class traffic yet.'));
+
+		vis.forEach(function(x){Object.keys(x.pk).forEach(function(k){
+			pk[k]=pk[k]||{color:x.pk[k].color,max:0};
+			pk[k].max=Math.max(pk[k].max,x.pk[k].pps);
+		});});
+		var seen={},ps=Object.keys(pk).filter(function(k){return pk[k].max>0;}).sort(function(a,b){return pk[b].max-pk[a].max;}).slice(0,6).map(function(k){
+			var c=pk[k].color,n=seen[c]=(seen[c]||0)+1;
+			return {name:k,color:c,dash:n-1,get:function(x){return x.pk[k]?x.pk[k].pps:null;}};
+		});
+		if(ps.length)this.liveChart('pk',ps,vis,t1,function(v){return Math.round(v).toLocaleString();},function(){return [1,_('packets/s')];});
+		else none('pk',vis.length?_('No class traffic yet.'):wait);
+		this.liveHover();
+	},
+
+	liveKpis:function(vis,last,dir,rows,total){
+		var lv=this._lv,peak=vis.length?Math.max.apply(null,vis.map(function(x){return total(x,dir);})):null,worst=null;
+		function kpi(l,v,u){return E('div',{},[E('span',{},l),E('b',{},[v]),' ',E('small',{},[u])]);}
+		function rate(l,v){var u=rateUnit(v||0);return v==null?kpi(l,'-',''):kpi(l,fmtRate(v/u[0]),u[1]);}
+		rows.forEach(function(r){if(r.delay!=null&&(!worst||r.delay>worst.delay))worst=r;});
+		var d=worst?fmtDelay(worst.delay).split(' '):null,w=lv.win/60;
+		dom.content($('qos-lv-kpi'),[
+			rate(_('Download now'),total(last,'ingress')),
+			rate(_('Upload now'),total(last,'egress')),
+			rate(dir==='egress'?_('Peak upload, %d min').format(w):_('Peak download, %d min').format(w),peak),
+			kpi(_('Worst queue delay'),d?d[0]:'-',d?d[1]+', '+worst.name:'')
+		]);
+	},
+
+	// A line per row against a round maximum, with the time under it, the current
+	// figure beside each name in the title and a readout under the pointer. The curve is
+	// monotone between samples, so it never passes a value that was not measured.
+	liveChart:function(id,ser,vis,t1,fmt,unit){
+		var lv=this._lv,b=$('qos-lv-'+id+'-b'),W=1000,H=100,w=lv.win*1000,
+			vals=ser.map(function(s){return vis.map(s.get);}),
+			peak=Math.max.apply(null,vals.map(function(a){return Math.max.apply(null,a);})),u=unit(peak),
+			raw=(peak/u[0]||1)/4,e=Math.pow(10,Math.floor(Math.log(raw)/Math.LN10)),q=raw/e,
+			step=(q<=1?1:q<=2?2:q<=2.5?2.5:q<=5?5:10)*e,n=Math.max(1,Math.ceil((peak/u[0]||1)/step-1e-9)),max=step*n*u[0],
+			svg=svgE('svg',{'viewBox':'0 0 '+W+' '+H,'preserveAspectRatio':'none','class':'qos-lv-svg','aria-hidden':'true'}),
+			xs=vis.map(function(x){return (x.t-(t1-w))/w*W;}),end=xs[xs.length-1],
+			plot=E('div',{'class':'qos-lv-plot'},svg),i,div=lv.win===60?4:5;
+		function Y(v){return H-v/max*H;}
+		function path(v,from,to){
+			var y=v.map(Y),m=[],d='M'+xs[from].toFixed(1)+' '+y[from].toFixed(2),k,a,c,h;
+			function sl(j){return (y[j+1]-y[j])/((xs[j+1]-xs[j])||1);}
+			for(k=from;k<=to;k++){
+				a=k>from?sl(k-1):sl(k);
+				c=k<to?sl(k):a;
+				m[k]=a*c<=0?0:2*a*c/(a+c);
+			}
+			for(k=from;k<to;k++){
+				h=(xs[k+1]-xs[k])/3;
+				d+='C'+[xs[k]+h,y[k]+m[k]*h,xs[k+1]-h,y[k+1]-m[k+1]*h,xs[k+1],y[k+1]].map(function(z){return z.toFixed(2);}).join(' ');
+			}
+			return d;
+		}
+		for(i=0;i<=n;i++){
+			svg.appendChild(svgE('line',{'x1':0,'x2':W,'y1':Y(step*i*u[0]),'y2':Y(step*i*u[0]),'class':'qos-lv-gl'}));
+			plot.appendChild(E('span',{'class':'qos-lv-y','style':'top:'+(100-i/n*100)+'%'},(+(step*i).toPrecision(6)).toLocaleString()));
+		}
+		ser.forEach(function(s,j){
+			var from=0,k,el,g;
+			if(s.fill){
+				g=svgE('linearGradient',{'id':'qos-lv-g'+j,'x1':0,'x2':0,'y1':0,'y2':1});
+				[.3,.02].forEach(function(o,z){
+					var stop=svgE('stop',{'offset':z,'stop-opacity':o});
+					stop.style.stopColor=s.color;
+					g.appendChild(stop);
+				});
+				svg.appendChild(g);
+			}
+			for(k=1;k<=vis.length;k++){
+				if(k<vis.length&&vis[k].t-vis[k-1].t<120000&&vals[j][k]!=null&&vals[j][k-1]!=null)continue;
+				if(k-1>from){
+					if(s.fill)svg.appendChild(svgE('path',{'d':path(vals[j],from,k-1)+'L'+xs[k-1].toFixed(1)+' '+H+'L'+xs[from].toFixed(1)+' '+H+'Z','fill':'url(#qos-lv-g'+j+')'}));
+					el=svgE('path',{'d':path(vals[j],from,k-1),'class':'qos-lv-line'});
+					el.style.stroke=s.color;
+					if(s.dash)el.style.strokeDasharray=LV_DASH[(s.dash-1)%LV_DASH.length];
+					svg.appendChild(el);
+				}
+				from=k;
+			}
+		});
+		ser.forEach(function(s,j){
+			if(vals[j][vis.length-1]!=null)plot.appendChild(E('i',{'class':'qos-lv-dot','style':'left:'+(end/W*100)+'%;top:'+Y(vals[j][vis.length-1])+'%;background:'+s.color}));
+		});
+		plot.appendChild(E('div',{'class':'qos-lv-cur'}));
+		plot.appendChild(E('div',{'class':'qos-lv-tip'}));
+		b.qosMap={vis:vis,ser:ser,vals:vals,xs:xs,W:W,Y:Y,t1:t1,fmt:function(v){return v==null?'-':fmt(v/u[0]);}};
+		$('qos-lv-'+id+'-u').textContent=u[1];
+		// The class names are long and the box is small, so there only the readout names the lines.
+		if(id!=='pk')dom.content($('qos-lv-'+id+'-l'),ser.map(function(s,j){return E('span',{},[liveSw(s),s.name,E('b',{},b.qosMap.fmt(vals[j][vis.length-1]))]);}));
+		var ax=[];
+		for(i=div;i>=0;i--)ax.push(E('span',{'style':'left:'+((div-i)/div*100)+'%'},!i?_('now'):lv.win===60?_('-%ds').format(60*i/div):_('-%dm').format(lv.win/60*i/div)));
+		dom.content(b,[plot,E('div',{'class':'qos-lv-ax'},ax)]);
+	},
+
+	// The readout under the pointer. It is placed again after each redraw, so it
+	// stays up while the graph moves on under it.
+	liveHover:function(){
+		var h=this._lv.hov;
+		['tp','pk'].forEach(function(id){
+			var b=$('qos-lv-'+id+'-b'),m=b&&b.qosMap,plot=b&&b.querySelector('.qos-lv-plot'),cur,tip,r,x,k,i,best=0,ago;
+			if(!m||!plot)return;
+			cur=plot.querySelector('.qos-lv-cur');
+			tip=plot.querySelector('.qos-lv-tip');
+			if(!h||h.id!==id){cur.style.display=tip.style.display='none';return;}
+			r=plot.getBoundingClientRect();
+			x=(h.x-r.left)/(r.width||1)*m.W;
+			for(i=1;i<m.xs.length;i++)if(Math.abs(m.xs[i]-x)<Math.abs(m.xs[best]-x))best=i;
+			k=m.xs[best]/m.W*100;
+			ago=Math.round((m.t1-m.vis[best].t)/1000);
+			cur.style.display=tip.style.display='block';
+			cur.style.left=k+'%';
+			dom.content(cur,m.ser.map(function(s,j){return m.vals[j][best]==null?'':E('i',{'style':'top:'+m.Y(m.vals[j][best])+'%;border-color:'+s.color});}));
+			dom.content(tip,[E('div',{'class':'qos-lv-ago'},!ago?_('now'):ago<60?_('%ds ago').format(ago):_('%dm %ds ago').format(Math.floor(ago/60),ago%60))].concat(m.ser.map(function(s,j){
+				return E('div',{},[liveSw(s),E('span',{},[s.name]),E('b',{},m.fmt(m.vals[j][best]))]);
+			})));
+			// Beside the line, but never past the right edge of a small box.
+			x=r.width*k/100;
+			tip.style.left=Math.round(k<50?Math.min(x+10,r.width-tip.offsetWidth):x-10-tip.offsetWidth)+'px';
+		});
+	},
+
+	// Each tin's part of the bytes in the window, the current rate in the middle.
+	liveDonut:function(rows,now){
+		var tot=rows.reduce(function(p,r){return p+r.bytes;},0),a=0,R=50,C=2*Math.PI*R,u=rateUnit(now||0),
+			svg=svgE('svg',{'viewBox':'0 0 120 120','class':'qos-lv-pie','aria-hidden':'true'}),
+			list=rows.slice().sort(function(x,y){return y.bytes-x.bytes;}),c=svgE('circle',{'cx':60,'cy':60,'r':R,'class':'qos-lv-ring'});
+		svg.appendChild(c);
+		list.forEach(function(r){
+			var f=tot?r.bytes/tot:0,g=f<1?Math.min(1.5,f*C/2):0;
+			if(!f)return;
+			c=svgE('circle',{'cx':60,'cy':60,'r':R,'transform':'rotate(-90 60 60)','stroke-dasharray':(f*C-g).toFixed(2)+' '+C.toFixed(2),'stroke-dashoffset':(-a*C).toFixed(2)});
+			c.style.stroke=r.color;
+			svg.appendChild(c);
+			a+=f;
+		});
+		dom.content($('qos-lv-tr-b'),E('div',{'class':'qos-lv-tr'},[
+			E('div',{'class':'qos-lv-pw'},[svg,E('div',{},[E('b',{},now==null?'-':fmtRate(now/u[0])),E('small',{},_('%s now').format(u[1]))])]),
+			E('div',{'class':'qos-lv-tl'},list.map(function(r){
+				return E('div',{},[liveSw(r),E('span',{},[r.name]),E('b',{},fmtShare(tot?r.bytes/tot*100:0))]);
+			}))
+		]));
+	},
+
+	// CAKE's average delay now and the drops in the window, each against its longest.
+	liveTins:function(rows,span){
+		function most(k){return Math.max.apply(null,rows.map(function(r){return r[k]||0;}));}
+		var d=most('delay'),n=most('drops');
+		dom.content($('qos-lv-dl-b'),E('div',{'class':'qos-lv-tins'+(rows.some(function(r){return r.name.length>11;})?' qos-lv-long':'')},[
+			E('div',{'class':'qos-lv-th'},[E('span',{},_('Tin')),E('span',{},_('Delay now')),E('span',{},_('Drops, %s').format(span))])
+		].concat(rows.map(function(r){
+			return E('div',{},[E('span',{'title':r.name},[liveSw(r),r.name]),liveBar(d?r.delay/d*100:0,r.color),E('b',{},fmtDelay(r.delay)),
+				liveBar(n?r.drops/n*100:0,r.color),E('b',{},r.drops==null?'-':Number(r.drops).toLocaleString())]);
+		}))));
+	},
+
+	// Each class's part of the packets in the window, under the tin its egress
+	// codepoint lands in. get_stats counts both directions together, so the switch
+	// does not change it. Every class counted so far is listed, so the box keeps its
+	// size, and a tin without one is left out. Before the first sample the shares are
+	// of the running totals. Without a single CAKE mode, or without the tins
+	// (read-only), the classes are listed on their own.
+	liveShare:function(vis,rows){
+		var m=this.cakeModes(),c=m.length===1&&TIN_COLORS[m[0]],fold=c&&c.length===rows.length,cl={},all=0,out=[],b=$('qos-lv-sh-b'),top=b.scrollTop,pk=this._lv.prev.pk,cs;
+		Object.keys(pk).forEach(function(k){if(pk[k].pk)cl[k]={name:k,n:0,color:pk[k].color,tin:pk[k].tin,mark:pk[k].mark};});
+		this._lv.samples.forEach(function(x){Object.keys(x.pk).forEach(function(k){
+			var p=x.pk[k];
+			if(!cl[k]&&p.n)cl[k]={name:k,n:0};
+			if(cl[k]){cl[k].color=p.color;cl[k].tin=p.tin;cl[k].mark=p.mark;}
+		});});
+		cs=Object.keys(cl).map(function(k){return cl[k];});
+		if(!cs.length)return false;
+		vis.forEach(function(x){cs.forEach(function(r){if(x.pk[r.name]){r.n+=x.pk[r.name].n;all+=x.pk[r.name].n;}});});
+		if(!vis.length)cs.forEach(function(r){r.n=pk[r.name]?pk[r.name].pk:0;all+=r.n;});
+		cs.sort(function(x,y){return y.n-x.n||(x.name<y.name?-1:1);});
+		function line(cls,r,name,mid){
+			var p=all?r.n/all*100:0;
+			out.push(E('div',{'class':cls,'style':'--qos-tin:'+r.color},[E('span',{},name),mid?liveBar(p,r.color):E('span'),
+				E('span',{},Math.round(r.n).toLocaleString()),E('span',{},fmtShare(p))]));
+		}
+		function mark(r){return r.mark?[' ',E('small',{},[r.mark])]:[];}
+		if(fold)rows.forEach(function(r,i){
+			var a=cs.filter(function(x){return x.tin===rows.length-1-i;});
+			if(!a.length)return;
+			line('qos-lv-tin',{n:a.reduce(function(p,x){return p+x.n;},0),color:r.color},[liveSw(r),r.name]);
+			a.forEach(function(x){line('qos-lv-cls',{n:x.n,color:r.color},[x.name].concat(mark(x)),true);});
+		});
+		cs.forEach(function(x){if(!fold||x.tin<0)line('',x,[liveSw(x),x.name].concat(mark(x)),true);});
+		b.classList.add('qos-lv-list');
+		dom.content(b,[E('div',{'class':'qos-lv-th'},[E('span',{},fold?_('Tin / class'):_('Class')),E('span'),E('span',{},_('Packets')),E('span',{},_('Share'))])].concat(out));
+		b.scrollTop=top;
+		return true;
+	},
+
+	// The hit rate since the counters began, and under it the rate over the window,
+	// each point taken over the last five samples. Older qosify has no dns_cache.
+	liveCache:function(vis,t1,span){
+		var c=this._lv.stats&&this._lv.stats.dns_cache,w=this._lv.win*1000,all,pts='',b=$('qos-lv-ca-b'),svg,l;
+		if(!c)return;
+		all=(c.hits||0)+(c.misses||0);
+		vis.forEach(function(x,i){
+			var h=0,n=0;
+			vis.slice(Math.max(0,i-4),i+1).forEach(function(y){if(y.dns){h+=y.dns.hits;n+=y.dns.all;}});
+			if(n)pts+=((x.t-(t1-w))/w*300).toFixed(1)+','+(58-h/n*56).toFixed(1)+' ';
+		});
+		svg=svgE('svg',{'viewBox':'0 0 300 60','preserveAspectRatio':'none','class':'qos-lv-spark','aria-hidden':'true'});
+		[2,58].forEach(function(y){svg.appendChild(svgE('line',{'x1':0,'x2':300,'y1':y,'y2':y,'class':'qos-lv-gl'}));});
+		l=svgE('polyline',{'points':pts.trim(),'class':'qos-lv-line'});
+		l.style.stroke='var(--qos-c-blue)';
+		svg.appendChild(l);
+		dom.content(b,[E('b',{'class':'qos-lv-big'},all?Math.round((c.hits||0)*100/all)+'%':'-'),
+			E('div',{'class':'qos-lv-sub'},c.size!=null?_('hit rate, %s entries').format(Number(c.size).toLocaleString()):_('hit rate')),
+			svg,E('div',{'class':'qos-lv-sub'},!vis.length?_('Collecting data...'):pts?_('Hit rate from 0 to 100%%, %s').format(span):_('No lookups, %s').format(span))]);
 	},
 
 	// get_stats with reset zeroes the counters it reports: the classes, and on
@@ -2836,44 +3587,41 @@ return view.extend({
 			self.lock();
 			return callQosifyStatsReset(true).then(function(){
 				notify(_('Counters reset.'),'info');
-			},function(e){notify(_('Reset failed: %s').format(e),'danger');}).finally(function(){self.unlock();return self.refreshCounters();});
+			},function(e){notify(_('Reset failed: %s').format(e),'danger');}).finally(function(){self.unlock();return self.refreshCounters(true);});
 		});
 	},
 
 	// get_stats dscp: every packet by the DSCP read back from it after the
-	// classifier, with the tin colours and order of the class chart. A value no
-	// codepoint names is keyed 0x%02x (qosify_dscp_name()) and kept under that key.
-	dscpTotals:function(t,mode){
-		var rows=[],pk=0,bytes=null,self=this,byTin=MODES.indexOf(mode)>=0;
-		Object.keys(t).sort().forEach(function(k,ix){
+	// classifier. A value no codepoint names is keyed 0x%02x (qosify_dscp_name())
+	// and kept under that key.
+	dscpTotals:function(t){
+		var rows=[],pk=0,bytes=null,self=this;
+		Object.keys(t).forEach(function(k){
 			if(!t[k]||t[k].packets==null||self.dscpVal(k)<0)return;
-			var v=self.dscpVal(k),tn=byTin&&v>=0?+TIN_MAP[mode].charAt(v):-1;
 			pk+=t[k].packets;
 			if(t[k].bytes!=null)bytes=(bytes||0)+t[k].bytes;
-			rows.push({name:k,pk:t[k].packets,bytes:t[k].bytes,tin:tn,rk:dscpRank(v),
-				color:!byTin?CN_COLORS[ix%CN_COLORS.length]:tn<0?CN_NONE:TIN_COLORS[mode][tn]});
+			rows.push({name:k,pk:t[k].packets,bytes:t[k].bytes,rk:dscpRank(self.dscpVal(k))});
 		});
-		rows.sort(function(a,b){return b.tin-a.tin||b.rk-a.rk||(a.name<b.name?-1:1);});
 		rows.pk=pk;
 		rows.bytes=bytes;
 		return this.measure(rows);
 	},
 
 	// tcp_default/udp_default count what no rule matched while dscp_default_tcp/udp
-	// is a codepoint (CS0 when unset or rejected). A default naming a class sends
+	// names no class. dscp_lookup_class() leaves those packets unmarked whatever
+	// codepoint is set, so they are placed with CS0. A default naming a class sends
 	// that traffic to the class itself and leaves the slot idle, so it is skipped.
 	defMarks:function(){
 		var d=uci.sections('qosify','defaults')[0]||{},cls=this.getClasses().map(function(c){return c.name;}),m={},k,v;
 		for(k in CN_DEF){
 			v=d[CN_DEF[k]]?String(d[CN_DEF[k]]):'CS0';
-			if(cls.indexOf(v.replace(/^\+/,''))<0)m[k]=dscpOk(v)?v:'CS0';
+			if(cls.indexOf(v.replace(/^\+/,''))<0)m[k]='CS0';
 		}
 		return m;
 	},
-	// Cumulative totals since the last reload, EF first and bulk last.
-	// Grouped and coloured by the tin the class's egress codepoint lands in under
-	// mode, highest priority tin first as the donut tables are, then by codepoint within
-	// a tin. With no single mode to fold by, codepoint order and a colour per name.
+	// Cumulative totals since the config was last applied, EF first and bulk last.
+	// Ordered and coloured by the tin the class's egress codepoint lands in under
+	// mode, highest priority tin first, then by codepoint within a tin. With no single mode to fold by, codepoint order and a colour per name.
 	classTotals:function(st,mode){
 		var cls=st&&st.classes,k,rows=[],names=[],pk=0,bytes=null,self=this,
 			fold=MODES.indexOf(mode)>=0,rank=this.dscpRanks(),mark=this.dscpMarks(),tin={},def=this.defMarks();
@@ -2907,11 +3655,11 @@ return view.extend({
 		rows.bytes=bytes;
 		return this.measure(rows);
 	},
-	// The figure for bars, shares and donuts: bytes where the reply has them,
-	// unless Packets is picked. rows.total sums it; rows.pk and rows.bytes stay
+	// The figure for the shares: bytes where the reply has them, else packets.
+	// rows.total sums it; rows.pk and rows.bytes stay
 	// for the table columns.
 	measure:function(rows){
-		var b=!this.cnPk&&rows.bytes!=null;
+		var b=rows.bytes!=null;
 		rows.unit=b?'bytes':'packets';
 		rows.total=0;
 		rows.forEach(function(r){r.v=b?r.bytes||0:r.pk;rows.total+=r.v;});
@@ -2940,11 +3688,13 @@ return view.extend({
 	},
 
 	// qosify-status, as the Status tab prints it: tc -s qdisc for each shaped
-	// direction, root cake or cake_mq, under an egress or ingress status: line.
+	// direction, under an egress or ingress status: line. The 25.12 script asks for
+	// the root qdisc only, and a cake_mq root has no tins: its children keep them.
 	// q_cake.c prints a column per tin in tin_order, lowest priority first, so a
 	// column is a TIN_COLORS index; rows are reversed to put the highest priority
-	// tin first, as the class bars are. Qdiscs of one direction running the same
-	// mode are summed tin by tin, so a direction gets a group per mode it runs.
+	// tin first. delay is tc's av_delay in microseconds. Qdiscs of one direction running the same
+	// mode are summed tin by tin (the longest delay is kept), so a direction gets a
+	// group per mode it runs.
 	cakeTins:function(txt){
 		var blk=[],grp=[],key={},b=null,dir=null;
 		String(txt||'').split('\n').forEach(function(l){
@@ -2959,11 +3709,15 @@ return view.extend({
 			else if(b&&!b.names&&/^\s+(Bulk|Tin 0)\b/.test(l))b.names=l.trim().split(/\s{2,}/);
 			else if(b&&b.names&&(m=l.match(/^  (pkts|bytes|drops|marks)\s+(.*)$/)))
 				b[m[1]]=m[2].trim().split(/\s+/).map(Number);
+			else if(b&&b.names&&(m=l.match(/^  av_delay\s+(.*)$/)))
+				b.delay=m[1].trim().split(/\s+/).map(function(x){
+					return parseFloat(x)*(/[\d.]us$/.test(x)?1:/[\d.]ms$/.test(x)?1e3:1e6);});
 		});
 		blk.forEach(function(b){
 			if(!b.names||!b.pkts)return;
 			var k=b.dir+'|'+b.mode+'|'+b.names.join('|'),g=key[k];
-			if(!g)grp.push(g=key[k]={dir:b.dir,mode:b.mode,names:b.names,pkts:[],bytes:[],drops:[],marks:[]});
+			if(!g)grp.push(g=key[k]={dir:b.dir,mode:b.mode,names:b.names,pkts:[],bytes:[],drops:[],marks:[],delay:[]});
+			if(b.delay)b.delay.forEach(function(v,i){if(v>=0)g.delay[i]=Math.max(g.delay[i]||0,v);});
 			['pkts','bytes','drops','marks'].forEach(function(f){
 				if(!b[f])g[f]=null;
 				else if(g[f])b[f].forEach(function(v,i){g[f][i]=(g[f][i]||0)+v;});
@@ -2973,6 +3727,7 @@ return view.extend({
 			var c=TIN_COLORS[g.mode],n=g.names.length,rows=g.names.map(function(t,i){
 				return {name:t,pk:g.pkts[i]||0,bytes:g.bytes?g.bytes[i]||0:null,
 					drops:g.drops?g.drops[i]||0:null,marks:g.marks?g.marks[i]||0:null,
+					delay:g.delay[i]!=null?g.delay[i]:null,
 					color:c&&c.length===n?c[i]:CN_COLORS[i%CN_COLORS.length]};
 			}).reverse();
 			rows.dir=g.dir;
@@ -2983,258 +3738,185 @@ return view.extend({
 		});
 	},
 
-	// A compact box, header table above the rows as on DNS Entries: name, codepoint
-	// where a row has one, a .cbi-progressbar, then packets and bytes under the
-	// names get_stats uses and the share, with a total row. Bars and shares follow
-	// the measure. Built again only when the rows or columns change; otherwise
-	// cells and bar widths are set in place. Length is (row/largest row)^BAR_EXP,
-	// a non-zero row kept at 1%.
-	drawChart:function(box,rows,empty,head){
-		var total=rows.total||0,max=0,c=box.qosChart,sig,
-			dcol=rows.some(function(r){return r.mark;}),
-			bcol=rows.bytes!=null;
-		if(!rows.length){box.qosChart=null;dom.content(box,emP(empty));return;}
-		rows.forEach(function(r){if(r.v>max)max=r.v;});
-		sig=[dcol,bcol].concat(rows.map(function(r){return r.name;})).join('\n');
-		function td(n,t){return E('td',{'class':n?'td qn':'td left','data-title':t});}
-		function set(el,v){if(el&&el.textContent!==v)el.textContent=v;}
-		function num(n){return Number(n||0).toLocaleString();}
-		if(!c||c.sig!==sig){
-			var cols=[[head,20]];
-			if(dcol)cols.push(['dscp',10]);
-			cols.push(['',34],[_('packets'),13,1]);
-			if(bcol)cols.push([_('bytes'),13,1]);
-			cols.push([_('share'),9,1]);
-			c=box.qosChart={sig:sig,rows:[]};
-			var trs=rows.map(function(){
-				var o={name:td(0,head),dscp:dcol?td(0,'dscp'):null,fill:E('div'),pkt:td(1,_('packets')),
-					bytes:bcol?td(1,_('bytes')):null,share:td(1,_('share'))};
-				o.tr=E('tr',{'class':'tr'},[o.name,o.dscp||'',
-					E('td',{'class':'td'},E('div',{'class':'cbi-progressbar'},o.fill)),
-					o.pkt,o.bytes||'',o.share]);
-				c.rows.push(o);
-				return o.tr;
-			});
-			c.tot={pkt:td(1,_('packets')),bytes:bcol?td(1,_('bytes')):null};
-			trs.push(E('tr',{'class':'tr qt'},[E('td',{'class':'td left'},_('total')),dcol?E('td',{'class':'td'}):'',E('td',{'class':'td'}),
-				c.tot.pkt,c.tot.bytes||'',E('td',{'class':'td qn'},'100%')]));
-			dom.content(box,E('div',{'class':'qbox'},[colHead(cols),colTable(cols,trs)]));
+	// One table. cols are [label, figure, left out on a phone]; a row is its cell
+	// texts in c, with a swatch colour, a row class and a tooltip where it has them.
+	// Built again only when the columns or the rows' names change; otherwise the
+	// texts are set in place, so a selection survives the poll.
+	drawTable:function(box,cols,rows){
+		var t=box.qosTbl,sig=JSON.stringify([cols,rows.map(function(r){return [r.c[0],r.sw,r.cls];})]);
+		if(!t||t.sig!==sig){
+			t=box.qosTbl={sig:sig};
+			t.cells=rows.map(function(r){return cols.map(function(c,i){
+				return E('td',{'class':(c[1]?'td qn':'td left')+(c[2]?' qos-opt':'')},i?'':[r.sw?E('span',{'class':'qos-sw','style':'background:'+r.sw}):'',r.c[0]]);});});
+			var top=box.scrollTop;
+			dom.content(box,E('table',{'class':'table qos-tbl'},[E('tr',{'class':'tr table-titles'},cols.map(function(c){
+				return E('th',{'class':(c[1]?'th qn':'th left')+(c[2]?' qos-opt':'')},[c[0]]);}))].concat(rows.map(function(r,i){
+				return E('tr',{'class':'tr'+(r.cls?' '+r.cls:'')},t.cells[i]);}))));
+			box.scrollTop=top;
 		}
 		rows.forEach(function(r,i){
-			var o=c.rows[i],share=total?(r.v/total)*100:0,
-				len=max&&r.v?Math.max(Math.pow(r.v/max,BAR_EXP)*100,1):0;
-			set(o.name,r.name);
-			if(o.name.title!==r.name)o.name.title=r.name;
-			set(o.dscp,r.mark||'');
-			set(o.pkt,num(r.pk));
-			if(o.bytes)set(o.bytes,'%1024.2mB'.format(r.bytes||0));
-			set(o.share,fmtShare(share));
-			o.fill.style.width=len.toFixed(2)+'%';
-			o.fill.style.background=r.color;
+			var tr=t.cells[i][0].parentNode;
+			for(var j=1;j<cols.length;j++)if(t.cells[i][j].textContent!==r.c[j])t.cells[i][j].textContent=r.c[j];
+			if(tr.title!==(r.tip||''))tr.title=r.tip||'';
 		});
-		set(c.tot.pkt,num(rows.pk));
-		if(c.tot.bytes)set(c.tot.bytes,'%1024.2mB'.format(rows.bytes));
 	},
+	emptyTable:function(box,t){box.qosTbl=null;box.className='';dom.content(box,t?emP(t):'');},
 
-	// Traffic by Class under one CAKE mode: a row per tin with its total, highest
-	// priority first, and under it a row per class, busiest first, its bar against
-	// the busiest class's. Tins and classes without traffic are left out. One
-	// auto-layout table, so the names and figures keep their width and the bars
-	// take the rest. Rebuilt only when the tins, the classes, their order or the
-	// unit change; otherwise figures and widths are set in place.
-	drawGroups:function(box,rows,mode){
-		var grp=[],by={},max=0,c=box.qosChart,sig,n=TIN_COLORS[mode].length,b=rows.unit==='bytes';
-		function set(el,v){if(el.textContent!==v)el.textContent=v;}
-		function fig(v){return b?'%1024.2mB'.format(v):Number(v).toLocaleString();}
-		function pct(v){return fmtShare(rows.total?v/rows.total*100:0);}
-		function names(l){return l.map(function(r){return r.name;}).join();}
-		if(!rows.length){box.qosChart=null;dom.content(box,emP(_('No per-class counters.')));return;}
-		rows.forEach(function(r){
-			var g=by[r.tin];
-			if(!r.v)return;
-			if(!g)grp.push(g=by[r.tin]={tin:r.tin,rows:[],v:0});
-			g.rows.push(r);
-			g.v+=r.v;
-			if(r.v>max)max=r.v;
-		});
-		if(!grp.length){box.qosChart=null;dom.content(box,emP(_('No class traffic yet.')));return;}
-		grp.forEach(function(g){
-			g.rows.sort(function(x,y){return y.v-x.v||y.rk-x.rk||(x.name<y.name?-1:1);});
-		});
-		sig=['tin',rows.unit].concat(grp.map(function(g){return g.tin+':'+names(g.rows);})).join('\n');
-		if(!c||c.sig!==sig){
-			var trs=[E('tr',{'class':'tr table-titles'},[E('th',{'class':'th left'},_('tin / class')),E('th',{'class':'th qos-bar'}),
-				E('th',{'class':'th qn'},unitLabel(rows.unit)),E('th',{'class':'th qn'},_('share'))])];
-			c=box.qosChart={sig:sig,grp:[]};
-			grp.forEach(function(g){
-				var o={val:E('td',{'class':'td qn'}),share:E('td',{'class':'td qn'}),cls:[]};
-				c.grp.push(o);
-				trs.push(E('tr',{'class':'tr qos-grp','style':'--qos-tin:'+g.rows[0].color},[E('td',{'class':'td left'},[E('span',{'class':'qos-sw','style':'background:'+g.rows[0].color}),g.tin<0?'-':tinName(n,g.tin)]),
-					E('td',{'class':'td qos-bar'}),o.val,o.share]));
-				g.rows.forEach(function(r){
-					var k={bar:E('div',{'style':'background:'+r.color}),val:E('td',{'class':'td qn'}),share:E('td',{'class':'td qn'})};
-					o.cls.push(k);
-					trs.push(E('tr',{'class':'tr qos-in','style':'--qos-tin:'+r.color},[E('td',{'class':'td left'},[E('span',{'class':'qos-nm'},[r.name]),E('span',{'class':'qos-mk'},[' '+(r.mark||'')])]),
-						E('td',{'class':'td qos-bar'},E('div',{'class':'cbi-progressbar'},k.bar)),k.val,k.share]));
-				});
-			});
-			c.tot=E('td',{'class':'td qn'});
-			trs.push(E('tr',{'class':'tr qt'},[E('td',{'class':'td left'},_('total')),E('td',{'class':'td qos-bar'}),c.tot,E('td',{'class':'td qn'},'100%')]));
-			dom.content(box,E('div',{'class':'qbox'},E('table',{'class':'table qos-cls'},trs)));
+	// Classes and codepoints: packets, bytes where the reply has them, and the
+	// share, busiest first, with a total.
+	drawTotals:function(box,head,rows,empty){
+		var mark=rows.some(function(r){return r.mark;}),by=rows.bytes!=null,cols=[[head]],
+			seen=rows.filter(function(r){return r.pk>0;}).sort(function(a,b){return b.v-a.v||b.rk-a.rk||(a.name<b.name?-1:1);});
+		if(!seen.length){this.emptyTable(box,empty);return;}
+		if(mark)cols.push([_('DSCP'),0,1]);
+		cols.push([_('Packets'),1]);
+		if(by)cols.push([_('Bytes'),1]);
+		cols.push([shareHead(rows),1]);
+		function row(name,m,pk,bytes,share,cls){
+			return {cls:cls,c:[name].concat(mark?[m]:[],[Number(pk).toLocaleString()],by?['%1024.2mB'.format(bytes||0)]:[],[share])};
 		}
-		grp.forEach(function(g,i){
-			var o=c.grp[i];
-			set(o.val,fig(g.v));
-			set(o.share,pct(g.v));
-			g.rows.forEach(function(r,j){
-				o.cls[j].bar.style.width=Math.max(r.v/max*100,1).toFixed(2)+'%';
-				set(o.cls[j].val,fig(r.v));
-				set(o.cls[j].share,pct(r.v));
-			});
-		});
-		set(c.tot,fig(rows.total));
+		// Past CN_ROWS the list scrolls in its box, between the headings and the total.
+		box.className=seen.length>CN_ROWS?'qos-cn-scroll':'';
+		this.drawTable(box,cols,seen.map(function(r){
+			return row(r.name,r.mark||'-',r.pk,r.bytes,fmtShare(rows.total?r.v/rows.total*100:0));
+		}).concat([row(_('Total'),'',rows.pk,rows.bytes,'100%','qt')]));
 	},
-
-	// One CAKE mode groups the classes by tin; with none or several, a bar per class.
-	drawBars:function(){
-		var st=this._cnStats,box=$('qos-cn-bars'),m=this.cakeModes(),mode=m.length===1?m[0]:null,rows;
+	drawClasses:function(){
+		var st=this._cnStats,box=$('qos-cn-cls'),ds=$('qos-cn-dscp'),dss=$('qos-cn-dscp-sect'),
+			dt=st&&st.dscp,note=$('qos-cn-note'),rows;
 		if(!box)return;
-		var ds=$('qos-cn-dscp'),dss=$('qos-cn-dscp-sect'),dt=st&&st.dscp,note=$('qos-cn-note');
 		if(st){
-			rows=this.classTotals(st,mode);
-			if(MODES.indexOf(mode)>=0)this.drawGroups(box,rows,mode);
-			else this.drawChart(box,rows,_('No per-class counters.'),'class');
+			rows=this.classTotals(st,null);
+			this.drawTotals(box,_('Class'),rows,rows.length?_('No class traffic yet.'):_('No per-class counters.'));
 		}
-		else{box.qosChart=null;dom.content(box,'');}
-		// 1501e09 (24.10, 25.12) counts packets only per class, so with Bytes picked
-		// the bars stay in packets and the note says why.
-		if(note)note.style.display=rows&&rows.length&&rows.unit!=='bytes'&&!this.cnPk?'':'none';
-		// 1501e09 (24.10, 25.12) has no dscp table, so the section stays hidden there.
+		else this.emptyTable(box);
+		// 1501e09 (24.10, 25.12) counts packets only per class, so the shares
+		// go by packets and the note says why.
+		if(note)note.style.display=rows&&rows.pk&&rows.unit!=='bytes'?'':'none';
+		// It has no dscp table either, so the section stays hidden there.
 		if(dss)dss.style.display=dt?'':'none';
-		if(ds){if(dt)this.drawChart(ds,this.dscpTotals(dt,mode),_('No DSCP traffic yet.'),'dscp');else{ds.qosChart=null;dom.content(ds,'');}}
+		if(ds){if(dt)this.drawTotals(ds,_('DSCP'),this.dscpTotals(dt),_('No DSCP traffic yet.'));else this.emptyTable(ds);}
 	},
 
 	// CAKE's own per-tin counters, per qdisc since it was created, so they need
 	// not add up to the class totals, which count what the classifier matched in
-	// both directions. A fork that fails keeps the last donuts rather than
+	// both directions. A fork that fails keeps the last table rather than
 	// collapsing the section.
 	fillTins:function(running,r){
-		var sect=$('qos-cn-tin-sect'),box=$('qos-cn-tins');
-		if(!sect||!box)return;
-		sect.style.display=running?'':'none';
+		var box=$('qos-cn-tins'),t;
+		if(!box)return;
+		box.style.display=running?'':'none';
 		if(!running)return;
 		if(!this.readonly&&!r&&this._tinOk)return;
 		this._tins=this.readonly?[]:this.cakeTins(r&&r.stdout);
 		this._tinOk=this._tins.length>0;
 		if(!this._tinOk){
-			box.qosGroups=null;
-			dom.content(box,emP(this.readonly?_('Requires write access.'):r&&r.stdout?_('No CAKE tin statistics.'):_('No output.')));
+			t=this.readonly?_('Requires write access.'):
+				r&&/^qdisc cake_mq /m.test(r.stdout)?_('cake_mq keeps its tin counters per queue and qosify-status prints only the total.'):
+				r&&r.stdout?_('No CAKE tin statistics.'):_('No output.');
+			box.qosSig=null;
+			dom.content(box,sect(_('Traffic by CAKE Tin'),emP(t),{'class':'qos-frame'}));
 			return;
 		}
 		this.drawTins();
+		this.fillTiles(this._cnCtx);
 	},
 
-	// A box per direction and mode: a donut of the measure by tin with the total
-	// inside, beside a table of the measure, share and drops under tc's names, and
-	// marks as the row tooltip. A direction running two modes names each one.
-	// Rebuilt only when the boxes or tins change; otherwise arcs, cells and the
-	// unit heading are set in place.
+	// A box per direction, and per mode when a direction runs two, download first:
+	// a row per tin under tc's names, with tc's marks as the tooltip, and a total.
+	// Two directions have as many tins each, so the boxes side by side are even.
 	drawTins:function(){
-		var box=$('qos-cn-tins'),t=this._tins,self=this,sig;
-		if(!box||!t||!t.length)return;
-		sig=t.map(function(rows){self.measure(rows);return rows.dir+' '+rows.mode+' '+rows.map(function(r){return r.name;}).join();}).join('\n');
-		if(box.qosGroups!==sig){
-			box.qosGroups=sig;
-			dom.content(box,E('div',{'class':'qos-tins'},t.map(function(rows){
-				return self.tinBox(rows,t.filter(function(x){return x.dir===rows.dir;}).length>1);})));
+		var box=$('qos-cn-tins'),self=this,sig,
+			t=(this._tins||[]).slice().sort(function(a,b){return a.dir===b.dir?0:a.dir==='ingress'?-1:1;});
+		if(!box||!t.length)return;
+		function num(n){return n==null?'-':Number(n).toLocaleString();}
+		function siz(n){return n==null?'-':'%1024.2mB'.format(n);}
+		sig=JSON.stringify(t.map(function(g){return [g.dir,g.mode];}));
+		if(box.qosSig!==sig){
+			box.qosSig=sig;
+			dom.content(box,t.map(function(g){
+				var two=t.filter(function(x){return x.dir===g.dir;}).length>1;
+				return sect([(g.dir==='egress'?_('Upload (egress)'):_('Download (ingress)'))+(two?' '+g.mode:'')],E('div'),{'class':'qos-frame'});
+			}));
 		}
-		t.forEach(function(rows,i){self.tinValues(box.firstChild.childNodes[i].qosTin,rows);});
-	},
-	tinBox:function(rows,named){
-		var svg=svgE('svg',{'viewBox':'0 0 120 120','aria-hidden':'true'}),
-			o={arcs:[],cells:[],tot:E('strong'),unit:E('small'),th:E('th',{'class':'th qn'}),tv:E('td',{'class':'td qn'}),td:E('td',{'class':'td qn'})},
-			cols=[[_('tin'),34],['',24],[_('share'),16],[_('drops'),20]],trs=[],el;
-		svg.appendChild(svgE('circle',{'class':'qos-ring','cx':60,'cy':60,'r':44}));
-		rows.forEach(function(r){
-			var a=svgE('circle',{'cx':60,'cy':60,'r':44,'transform':'rotate(-90 60 60)'}),
-				c={v:E('td',{'class':'td qn'}),s:E('td',{'class':'td qn'}),d:E('td',{'class':'td qn'})};
-			a.style.stroke=r.color;
-			svg.appendChild(a);
-			o.arcs.push(a);
-			c.tr=E('tr',{'class':'tr'},[E('td',{'class':'td left'},[E('span',{'class':'qos-sw','style':'background:'+r.color}),r.name]),c.v,c.s,c.d]);
-			o.cells.push(c);
-			trs.push(c.tr);
+		t.forEach(function(g,i){
+			self.measure(g);
+			self.drawTable(box.childNodes[i].lastChild,[[_('Tin')],[_('Packets'),1,1],[_('Bytes'),1],[shareHead(g),1],[_('Delay'),1],[_('Drops'),1]],g.map(function(r){
+				return {sw:r.color,tip:r.marks!=null?'marks %d'.format(r.marks):'',
+					c:[r.name,num(r.pk),siz(r.bytes),fmtShare(g.total?r.v/g.total*100:0),fmtDelay(r.delay),num(r.drops)]};
+			}).concat([{cls:'qt',c:[_('Total'),num(g.pk),siz(g.bytes),'100%','',
+				g.some(function(r){return r.drops!=null;})?num(g.reduce(function(n,r){return n+(r.drops||0);},0)):'-']}]));
 		});
-		trs.push(E('tr',{'class':'tr qt'},[E('td',{'class':'td left'},_('total')),o.tv,E('td',{'class':'td qn'},'100%'),o.td]));
-		el=E('div',{'class':'qbox'},[
-			E('div',{'class':'qhead qos-tin-head'},[E('div',{},[rows.dir==='egress'?_('Upload (egress)'):_('Download (ingress)'),named?' · '+rows.mode:'']),
-				colTable(cols,E('tr',{'class':'tr table-titles'},[E('th',{'class':'th left'},_('tin')),o.th,E('th',{'class':'th qn'},_('share')),E('th',{'class':'th qn'},_('drops'))]))]),
-			E('div',{'class':'qos-tin-body'},[E('div',{'class':'qos-donut'},[svg,E('div',{},[o.tot,o.unit])]),colTable(cols,trs)])]);
-		el.qosTin=o;
-		return el;
-	},
-	// Arcs run clockwise from the top in row order, 2 units apart when more than
-	// one tin has traffic; a tin with any keeps a visible sliver.
-	tinValues:function(o,rows){
-		var C=2*Math.PI*44,tot=rows.total,acc=0,gap=rows.filter(function(r){return r.v>0;}).length>1?2:0;
-		function set(el,v){if(el.textContent!==v)el.textContent=v;}
-		function num(n){return Number(n||0).toLocaleString();}
-		function fig(v){return rows.unit==='bytes'?'%1024.2mB'.format(v):num(v);}
-		rows.forEach(function(r,i){
-			var f=tot?r.v/tot:0,len=f?Math.max(f*C-gap,1.5):0,c=o.cells[i],tip=r.marks!=null?'marks %d'.format(r.marks):'';
-			o.arcs[i].setAttribute('stroke-dasharray',len.toFixed(2)+' '+(C-len).toFixed(2));
-			o.arcs[i].setAttribute('stroke-dashoffset',(-acc).toFixed(2));
-			acc+=f*C;
-			set(c.v,fig(r.v));
-			set(c.s,fmtShare(f*100));
-			set(c.d,r.drops!=null?num(r.drops):'-');
-			if(c.tr.title!==tip)c.tr.title=tip;
-		});
-		set(o.tot,fig(tot));
-		set(o.unit,unitLabel(rows.unit));
-		set(o.th,unitLabel(rows.unit));
-		set(o.tv,fig(tot));
-		set(o.td,rows.some(function(r){return r.drops!=null;})?num(rows.reduce(function(t,r){return t+(r.drops||0);},0)):'-');
 	},
 
-	// Nothing here survives the daemon: get_stats counts since the last reload and
-	// the tin figures come from qdiscs a stop removes. So a stopped qosify clears
-	// the charts and drops every box but the notice, as the Status tab does, rather
+	// Nothing here survives the daemon: get_stats counts since the config was last
+	// applied (DSCP and DNS: since the start) and the tin figures come from qdiscs a
+	// stop removes. So a stopped qosify clears
+	// the tables and drops every box but the notice, as the Status tab does, rather
 	// than leaving the last poll's numbers on screen looking live. _cnDns is reset
 	// with it, or DNS Entries would keep a stale listing until stats return.
 	fillCounters:function(ctx){
 		var msg=$('qos-cn-msg'),info=$('qos-cn-info'),
 			nodes=ctx.running&&ctx.stats?this.infoNodes(ctx.stats):null;
 		if($('qos-btn-cnreset'))$('qos-btn-cnreset').disabled=this.readonly||!ctx.running||!ctx.stats;
+		this._cnCtx=ctx;
+		this.fillTiles(ctx);
 		if(!ctx.running){
 			this._cnDns=false;
 			if(info)dom.content(info,'');
-			this.drawBars();
+			this.drawClasses();
 			if(msg)dom.content(msg,E('div',{'class':'alert-message warning'},ctx.running==null?
 				_('rpcd is not answering for qosify, so the service state is unknown.'):
 				_('qosify is not running. Start from the Overview tab.')));
 			return;
 		}
 		if(msg)dom.content(msg,ctx.stats?'':emP(_('get_stats did not answer.')));
-		this.drawBars();
+		this.drawClasses();
 		if(info)dom.content(info,nodes||'');
 	},
 
+	// The strip above the tables: only what get_stats sent. Bytes are absent on
+	// 1501e09 (24.10, 25.12), which counts packets only, and the cache and map
+	// figures come from master, so a build without them shows fewer tiles.
+	fillTiles:function(ctx){
+		var box=$('qos-cn-tiles'),st=ctx&&ctx.running?ctx.stats:null,t=[],self=this,rows,c,n;
+		if(!box)return;
+		if(st){
+			rows=this.classTotals(st,null);
+			if(rows.bytes!=null)t.push([_('Total traffic'),'%1024.2mB'.format(rows.bytes)]);
+			// 1501e09 (24.10, 25.12) has no bytes, so CAKE's own totals stand in.
+			else [['ingress',_('Downloaded')],['egress',_('Uploaded')]].forEach(function(d){
+				var g=(self._tins||[]).filter(function(x){return x.dir===d[0]&&x.bytes!=null;});
+				if(g.length)t.push([d[1],'%1024.2mB'.format(g.reduce(function(p,x){return p+x.bytes;},0))]);
+			});
+			if(rows.length)t.push([_('Packets'),Number(rows.pk).toLocaleString()]);
+			c=st.dns_cache;
+			n=c?(c.hits||0)+(c.misses||0):0;
+			if(n>0)t.push([_('DNS cache hit rate'),Math.round((c.hits||0)*100/n)+'%']);
+			if(st.ebpf_map_entries!=null)t.push([_('Map entries'),Number(st.ebpf_map_entries).toLocaleString()]);
+		}
+		box.style.display=t.length?'':'none';
+		dom.content(box,t.map(function(x){return E('div',{'class':'qos-cn-tile'},[E('span',{},x[0]),E('strong',{},x[1])]);}));
+	},
+
 	// Rebuilt only when the listing's shape or order changes; otherwise only the
-	// figures, bars and footer are rewritten. The dump is kept for a new measure.
+	// figures, bars and footer are rewritten. The dump is kept for Show all.
 	fillMap:function(r,dns,running){
-		var box=$('qos-cn-map'),lg=$('qos-cn-map-sect-title'),sc=$('qos-cn-map-sect');
+		var box=$('qos-cn-map'),lg=$('qos-cn-map-sect-title'),sc=$('qos-cn-map-sect'),
+			acts=$('qos-cn-acts'),end=this._cnDns?sc:$('qos-cn-cls-sect');
 		// A dump that did not answer while qosify runs keeps the table on screen
 		// instead of replacing it with "No DNS entries.".
 		if(r==null&&running&&this._mapSig&&this._mapDump)return;
 		this._mapDump=r;
 		if(sc)sc.style.display=this._cnDns?'':'none';
+		// The reset closes the last box on the tab.
+		if(acts&&end&&acts.parentNode!==end)end.appendChild(acts);
 		if(!box||!this._cnDns)return;
 		var e=(r&&r.entries)||[],rows=this.mapRows(e,dns),sig,t;
 		if(!rows.length){
 			this._mapSig=this._mapCells=null;
 			if(lg)lg.textContent=_('DNS Entries');
-			t=_('No DNS entries.');
+			t=!r?_('dump did not answer.'):dumpFits(this.ruleFiles)?_('No DNS entries.'):_('No DNS traffic yet.');
 			if(box.textContent!==t)dom.content(box,emP(t));
 			return;
 		}
@@ -3267,24 +3949,31 @@ return view.extend({
 		return out;
 	},
 
-	// Runs on every poll tick and twice per open, so only the summary table is
-	// rebuilt: replacing the <pre> would throw away the scroll position while it
-	// is being read. ctx.qstatus null means the fork has not returned yet, '' means
-	// it returned nothing -- the two used to look the same on screen.
+	// Runs on every poll tick, so only changed text is written. The widest row of
+	// the tin table sets --qos-col: the CSS sizes the font by it, so the columns fit,
+	// and only the long qdisc lines wrap. ctx.qstatus null means the fork has not returned
+	// yet, so the last output stays up; '' means it returned nothing. Text being selected
+	// is left alone, as writing it would drop the selection.
 	fillStatus:function(body,ctx){
 		var pre=body.querySelector('#qos-st-pre'),msg=body.querySelector('#qos-st-msg');
 		if(!pre||!msg)return;
 		var note=function(t){dom.content(msg,emP(t));};
 		if(!ctx.running){
 			pre.style.display='none';
+			pre.firstChild.textContent='';
 			dom.content(msg,E('div',{'class':'alert-message warning'},ctx.running==null?
 				_('rpcd is not answering for qosify, so the service state is unknown.'):
 				_('qosify is not running. Start from the Overview tab.')));
 			return;
 		}
+		if(ctx.qstatus==null&&pre.textContent)return;
 		pre.style.display=ctx.qstatus?'':'none';
 		if(ctx.qstatus){
-			if(pre.textContent!==ctx.qstatus)pre.textContent=ctx.qstatus;
+			var sel=window.getSelection();
+			if(pre.textContent!==ctx.qstatus&&!(sel&&!sel.isCollapsed&&sel.containsNode(pre,true))){
+				pre.firstChild.textContent=ctx.qstatus;
+				pre.style.setProperty('--qos-col',ctx.qstatus.split('\n').reduce(function(n,l){return /^ {2}/.test(l)?Math.max(n,l.length):n;},40));
+			}
 			dom.content(msg,'');
 		}
 		else if(this.readonly)note(_('The detailed tc output needs write access to this page.'));
@@ -3297,14 +3986,14 @@ return view.extend({
 	mapReload:function(){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Working'),[E('p',{},_('Re-reading the mapping files...'))]);
+		busyModal(_('Working'),[E('p',{},_('Re-reading the mapping files...'))]);
 		return callQosifyReload().then(function(){
 			notify(_('Mapping files reloaded.'),'info');
 			return self.refreshOverview();
 		}).catch(function(e){
 			notify(_('Reload failed: %s').format(e),'danger');
 		}).finally(function(){
-			ui.hideModal();
+			busyDone();
 			self.unlock();
 		});
 	},
@@ -3314,7 +4003,7 @@ return view.extend({
 	checkDevices:function(){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Working'),[E('p',{},_('Re-checking devices...'))]);
+		busyModal(_('Working'),[E('p',{},_('Re-checking devices...'))]);
 		return callQosifyCheckDevices().then(function(){
 			return new Promise(function(r){setTimeout(r,800);});
 		}).then(function(){
@@ -3323,7 +4012,7 @@ return view.extend({
 		}).catch(function(e){
 			notify(_('Device check failed: %s').format(e),'danger');
 		}).finally(function(){
-			ui.hideModal();
+			busyDone();
 			self.unlock();
 		});
 	},
@@ -3331,7 +4020,7 @@ return view.extend({
 	svcAction:function(action){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Working'),[E('p',{},_('Sending %s to qosify...').format(action))]);
+		busyModal(_('Working'),[E('p',{},_('Sending %s to qosify...').format(action))]);
 		var p=callRcInit('qosify',action);
 		if(action==='start'||action==='restart')
 			p=p.then(function(){return self.waitForRunning(4000);}).then(function(up){
@@ -3340,7 +4029,8 @@ return view.extend({
 				return self.pushConfig();
 			});
 		if(action==='stop')
-			p=p.then(function(){return self.waitForStopped(4000);}).then(function(down){
+			// procd kills a hung qosify after 5 s, and only then can cleanup run.
+			p=p.then(function(){return self.waitForStopped(7000);}).then(function(down){
 				if(down==null)throw new Error(_('rpcd is not answering for qosify, so the service state is unknown.'));
 				if(!down)throw new Error(_('qosify is still running — leaving the qdiscs alone'));
 				return fs.exec('/usr/share/qosify-luci/cleanup',[]).then(function(r){
@@ -3354,13 +4044,17 @@ return view.extend({
 		}).catch(function(e){
 			notify(_('Service action failed: %s').format(e),'danger');
 		}).finally(function(){
-			ui.hideModal();
+			busyDone();
 			self.unlock();
 		});
 	},
 
 	saveQuick:function(){
 		var self=this;
+		if(self._qs.blank){
+			notify(_('%s could not be loaded, so quick settings cannot be saved over it. Fix it on the Config tab or reload the page.').format(UCI_PATH),'danger');
+			return;
+		}
 		var get=function(id){var e=$('q-'+id);return e?e.value:'';};
 		var chk=function(id){var e=$('q-'+id);return e&&e.checked;};
 		var bw=function(s){return trim(s).replace(/\s+/g,'');};
@@ -3373,12 +4067,11 @@ return view.extend({
 		}
 		if(bwUp&&!RATE.test(bwUp))notify(_('bandwidth_up does not look like a tc rate (100mbit, 12MBps; leave empty for unlimited) — passing it through anyway'),'warning');
 		if(bwDn&&!RATE.test(bwDn))notify(_('bandwidth_down does not look like a tc rate (100mbit, 12MBps; leave empty for unlimited) — passing it through anyway'),'warning');
-		if(mpu&&!/^\d+$/.test(mpu)){notify(_('Error: overhead_mpu must be a whole number of bytes'),'danger');return;}
-		if(ovh==='manual'&&ob&&!/^-?\d+$/.test(ob)){notify(_('Error: overhead must be a whole number of bytes'),'danger');return;}
-		var en=chk('enabled'),s0=ifSect(),bwAll=((s0&&uci.get('qosify',s0.id))||{}).bandwidth;
-		if(en&&!bwAll&&(!bwUp||!bwDn))notify(_('Note: bandwidth not set — CAKE will run unlimited on that direction.'),'warning');
+		if(mpu&&!byteOk(mpu,0)){notify(_('Error: overhead_mpu must be a whole number of bytes from 0 to 256'),'danger');return;}
+		if(ovh==='manual'&&ob&&!byteOk(ob,-64)){notify(_('Error: overhead must be a whole number of bytes from -64 to 256'),'danger');return;}
+		var en=chk('enabled'),sn=self._qs.sn||{type:'interface',name:'wan',idx:0};
+		if(en&&!self._qs.bw&&(!bwUp||!bwDn))notify(_('Note: bandwidth not set — CAKE will run unlimited on that direction.'),'warning');
 
-		var sty=s0?s0.type:'interface',sec=s0?s0.name:'wan',sidx=s0?s0.idx:0;
 		// null = remove the option, so clearing a field actually clears it
 		var kv={
 			disabled:en?'0':'1',
@@ -3410,41 +4103,56 @@ return view.extend({
 			kv.name=nm||null;
 		}
 
+		// Shown before the check as well, so the form cannot be edited or saved twice meanwhile.
+		busyModal(_('Saving'),[E('p',{},_('Saving settings and applying...'))]);
+		return self.confirmFresh(self._qs,UCI_PATH,
+			_('%s has changed since this page was loaded. Saving now sets every quick setting back to what the form shows.').format(UCI_PATH)).then(function(go){
+			if(!go)return busyDone();
+			return self.writeQuick(sn,kv);
+		});
+	},
+
+	writeQuick:function(sn,kv){
+		var self=this;
 		self.lock();
-		ui.showModal(_('Saving'),[E('p',{},_('Saving settings and applying...'))]);
+		busyModal(_('Saving'),[E('p',{},_('Saving settings and applying...'))]);
 		var written=false;
-		return callUciRevert('qosify').then(function(){
-			return Promise.all([readConfigText('qosify'),listConfigs().then(function(r){return r.config;}).catch(function(){return null;})]);
-		}).then(function(r){
+		return Promise.all([
+			readConfigText('qosify'),listConfigs().then(function(r){return r.config;}).catch(function(){return null;})
+		]).then(function(r){
 			var txt=r[0]||'',st=r[1];
 			if(!trim(txt)&&st&&st.size>0)
 				throw new Error(_('%s came back empty although it is %d bytes on disk — refusing to overwrite it').format(UCI_PATH,st.size));
-			return restoreConfig('qosify',setOpts(txt,sty,sec,sidx,kv));
+			var next=setOpts(txt,sn.type,sn.name,sn.idx,kv),big=sizeError(next);
+			if(big)throw new Error(big);
+			return restoreConfig('qosify',next);
 		}).then(function(){
 			written=true;
-			uci.unload('qosify');
-			return uci.load('qosify');
+			return callUciRevert('qosify');
+		}).then(function(){
+			return reloadUci();
 		}).then(function(){
 			return self.applyService();
 		}).then(function(){
-			return self.checkShapingForSave(_('Settings saved'));
+			return self.checkShapingForSave(_('Settings saved'),sn,kv);
 		}).then(function(msg){
-			ui.hideModal();
 			notify(msg.text,msg.kind);
-			self.lintAll().forEach(function(t){notify(t,'warning');});
-			return self.refreshAll();
+			// After the refresh, which looks up the queues of the device now configured.
+			return self.refreshAll('qs').then(function(){
+				self.lintAll().forEach(function(t){notify(t,'warning');});
+			}).finally(busyDone);
 		}).catch(function(e){
-			ui.hideModal();
+			busyDone();
 			if(written){
 				notify(_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e),'danger');
-				return self.refreshAll();
+				return self.refreshAll('qs');
 			}
 			notify(_('Save failed: %s').format(e),'danger');
 		}).finally(function(){self.unlock();});
 	},
 
-	confirmFresh:function(el,path){
-		return listConfigs().then(function(r){return r.config;}).catch(function(){return null;}).then(function(st){
+	confirmFresh:function(el,path,text){
+		return listConfigs().then(function(r){return r.config;}).then(function(st){
 			// A failed read leaves the editor empty although the file is not; saving would replace it.
 			if(st&&st.size>0&&!(el.dataset.orig||'').length){
 				notify(_('%s came back empty although it is %d bytes on disk — refusing to overwrite it').format(path,st.size),'danger');
@@ -3452,8 +4160,12 @@ return view.extend({
 			}
 			if(!fileMoved(el,st))return true;
 			return confirmDialog(_('File changed on disk'),
-				_('%s has changed since this editor was loaded. Saving now discards those changes.').format(path),
+				text||_('%s has changed since this editor was loaded. Saving now discards those changes.').format(path),
 				_('Overwrite'),true);
+		},function(e){
+			// LuCI has already opened its login prompt.
+			if(e&&e.name==='SessionError')return false;
+			return confirmDialog(_('File not checked'),_('%s could not be checked for changes: %s').format(path,e),_('Overwrite'),true);
 		});
 	},
 
@@ -3462,90 +4174,49 @@ return view.extend({
 		var ta=$('qos-config-ta');
 		if(!ta)return;
 		var data=ta.value.replace(/\r\n/g,'\n');
-		if(data.length===0)return self.clearConfig(ta);
+		// An empty config stops all shaping, and an editor that never loaded is empty too.
+		if(!data.trim()){
+			notify(_('The config is empty, so nothing was saved. To stop shaping, use Stop or untick QoS Enabled on Overview; Reset on Advanced brings back the defaults.'),'danger');return;
+		}
 		if(!HAS_CFG.test(data)){
 			notify(_('Error: No valid config stanzas found.'),'danger');return;
 		}
 		var hard=cfgLint(cfgOpts(data)).filter(function(x){return x.hard;});
 		if(hard.length){hard.forEach(function(x){notify(_('Error: %s').format(x.t),'danger');});return;}
+		// confirmFresh() asks the router first, so a double click gets here twice.
+		if(self._saving)return;
+		self._saving=true;
 		return self.confirmFresh(ta,UCI_PATH).then(function(go){
 			if(!go)return null;
 			return self.writeConfig(ta,data);
-		});
-	},
-
-	// Truncating the file gets the file-changed check every other write gets, plus
-	// one of its own: when gatherCtx()'s read fails the editor is left empty but
-	// still carries the size and mtime it found on disk, so fileMoved() sees
-	// nothing wrong and confirmFresh() would wave a wipe through. dataset.orig is
-	// what separates "the user emptied it" from "it never loaded".
-	clearConfig:function(ta){
-		var self=this;
-		return listConfigs().then(function(r){return r.config;}).catch(function(){return null;}).then(function(st){
-			if(st&&st.size>0&&!(ta.dataset.orig||'').length){
-				notify(_('%s is %d bytes on disk but was never loaded into the editor — refusing to truncate it. Reload the page first.').format(UCI_PATH,st.size),'danger');
-				return null;
-			}
-			return self.confirmFresh(ta,UCI_PATH).then(function(go){
-				if(!go)return null;
-				return confirmDialog(_('Clear configuration'),
-					_('An empty %s stops all shaping. Continue?').format(UCI_PATH),_('Write empty file'),true);
-			}).then(function(go){
-				if(!go)return null;
-				var stopped=false;
-				self.lock();
-				// The file is emptied last: cleanup reads the device list from it.
-				return callUciRevert('qosify').then(function(){
-					return callRcInit('qosify','stop');
-				}).then(function(){
-					return self.waitForStopped(4000);
-				}).then(function(down){
-					// cleanup deletes the root and clsact qdiscs and the ifb devices, so
-					// it only runs once the daemon is confirmed down -- the same guard
-					// svcAction() applies to a plain stop.
-					stopped=down;
-					if(down==null){notify(_('rpcd is not answering for qosify, so the service state is unknown.'),'warning');return null;}
-					if(!down){notify(_('qosify is still running — leaving the qdiscs alone'),'warning');return null;}
-					return L.resolveDefault(fs.exec('/usr/share/qosify-luci/cleanup',[]),null);
-				}).then(function(){
-					return restoreConfig('qosify','');
-				}).then(function(){
-					uci.unload('qosify');
-					return uci.load('qosify');
-				}).then(function(){
-					ta.dataset.orig='';
-					notify(stopped?_('Config cleared, qosify stopped.'):_('Config cleared.'),'info');
-					return self.refreshAll('cfg');
-				}).catch(function(e){
-					notify(_('Save failed: %s').format(e),'danger');
-				}).finally(function(){self.unlock();});
-			});
-		});
+		}).finally(function(){self._saving=false;});
 	},
 
 	writeConfig:function(ta,data){
-		var self=this;
+		var self=this,big=sizeError(data);
+		if(big){notify(_('Error: %s').format(big),'danger');return null;}
 		self.lock();
-		ui.showModal(_('Saving'),[E('p',{},_('Writing config and reloading qosify...'))]);
+		busyModal(_('Saving'),[E('p',{},_('Writing config and reloading qosify...'))]);
 		var written=false;
-		return callUciRevert('qosify').then(function(){
-			return restoreConfig('qosify',data);
-		}).then(function(){
+		// The write goes first: uci revert fails while the file is missing or broken.
+		return restoreConfig('qosify',data).then(function(){
 			written=true;
-			uci.unload('qosify');
-			return uci.load('qosify');
+			return callUciRevert('qosify');
+		}).then(function(){
+			return reloadUci();
 		}).then(function(){
 			return self.applyService();
 		}).then(function(){
 			return self.checkShapingForSave(_('Config saved'));
 		}).then(function(msg){
 			ta.dataset.orig=data;
-			ui.hideModal();
 			notify(msg.text,msg.kind);
-			self.lintAll().forEach(function(t){notify(t,'warning');});
-			return self.refreshAll('cfg');
+			// After the refresh, which looks up the queues of the device now configured.
+			return self.refreshAll('cfg').then(function(){
+				self.lintAll().forEach(function(t){notify(t,'warning');});
+			}).finally(busyDone);
 		}).catch(function(e){
-			ui.hideModal();
+			busyDone();
 			if(written){
 				ta.dataset.orig=data;
 				notify(_('%s was saved, but qosify could not apply it: %s').format(UCI_PATH,e),'danger');
@@ -3559,21 +4230,22 @@ return view.extend({
 	// qosify object goes with the daemon, so an unanswered call is only unknown
 	// while qosify runs; a stopped qosify is plainly not shaping. A retry costs one
 	// ubus call, so an unanswered one is retried like an idle reply.
-	waitForShaping:function(tries){
+	waitForShaping:function(tries,sn,w){
 		var self=this;
 		return callQosifyStatus().catch(function(){
 			return callServiceList('qosify').then(function(r){return isRunning(r)?null:{};},function(){return null;});
 		}).then(function(st){
-			var a=st?statusActive(st):null;
+			var a=sectActive(st,sn,w);
 			if(a||tries<=1)return a;
-			return new Promise(function(res){setTimeout(res,700);}).then(function(){return self.waitForShaping(tries-1);});
+			return new Promise(function(res){setTimeout(res,700);}).then(function(){return self.waitForShaping(tries-1,sn,w);});
 		});
 	},
 
-	checkShapingForSave:function(prefix){
-		var sn=ifSect(),w=(sn&&uci.get('qosify',sn.id))||{};
+	// With the section and options just saved the answer is for that section alone.
+	checkShapingForSave:function(prefix,one,kv){
+		var sn=one||ifSect(),w=kv||(sn&&uci.get('qosify',sn.id))||{};
 		if(uciBool(w.disabled,false))return Promise.resolve({text:_('%s, applied (QoS disabled).').format(prefix),kind:'info'});
-		return this.waitForShaping(3).then(function(active){
+		return this.waitForShaping(3,one,w).then(function(active){
 			if(active)return {text:_('%s, applied.').format(prefix),kind:'info'};
 			// An unanswered status call is not a report of idle qdiscs: saying "not
 			// shaping" there turns a stale ACL into a false negative on a box that is.
@@ -3590,13 +4262,14 @@ return view.extend({
 
 	refreshRuleFiles:function(){
 		var self=this;
-		return listConfigs().then(function(index){return self.updateRuleFiles(index);},
+		return listConfigs().then(fillRuleCounts).then(function(index){return self.updateRuleFiles(index);},
 			function(){return self.updateRuleFiles(null);});
 	},
 
 	updateRuleFiles:function(index){
 		var self=this,controls=self.ruleControls;
-		var signature=JSON.stringify(index);
+		// The config row of the table shows the sections uci loaded, so they count too.
+		var signature=JSON.stringify([index,cfgCount()]);
 		if(signature===self.ruleFileSignature){
 			self.renderRuleEditor(false);
 			return Promise.resolve();
@@ -3605,7 +4278,8 @@ return view.extend({
 		self.ruleFiles=index;
 		var names=index?index.files.map(function(f){return f.name;}):[];
 		var previous=self.ruleName;
-		if(names.indexOf(previous)<0){
+		// A failed list keeps the file: the editor is read-only until the list is back.
+		if(index&&names.indexOf(previous)<0){
 			// Open on the active rule set; with several loaded, the first of them.
 			var act=activeRuleNames(index);
 			self.ruleName=act&&act.length?act[0]:names.indexOf(DEFAULT_RULES)>=0?DEFAULT_RULES:(names[0]||'');
@@ -3616,7 +4290,7 @@ return view.extend({
 			controls.select.disabled=!names.length;
 		}
 		var files=$('qos-ad-files');
-		if(files)dom.content(files,self.fileTable(index));
+		if(files){dom.content(files,self.fileTable(index));self.stagedUi();}
 		// A replaced file loses its draft, so the editor reads it again.
 		if(self.ruleName&&(self.ruleName!==previous||!self.ruleDrafts.has(self.ruleName)))return self.loadRule(self.ruleName);
 		self.renderRuleEditor(self.ruleName!==previous);
@@ -3665,8 +4339,9 @@ return view.extend({
 		if(replaceText)controls.text.value=state?state.text:'';
 		var editable=this.editableRule();
 		controls.text.readOnly=!editable;
-		// Save, Clear and Quick Add share the editor's read/error state.
+		// Revert, Save and Quick Add share the editor's read/error state.
 		controls.buttons.forEach(function(button){button.disabled=!editable;});
+		controls.buttons[0].disabled=!editable||editable.text===editable.original;
 		if(this.savingRule)controls.buttons[1].disabled=true;
 		if(!this.ruleFiles)notes.push(sdesc(_('The rules file list could not be read.')));
 		else if(!name)notes.push(sdesc(_('No rules files found in /etc/qosify.')));
@@ -3684,7 +4359,12 @@ return view.extend({
 				notes.push(sdesc(_('%s is not the active rule set, so qosify skips it. Save & Apply with the box ticked to switch to it.').format(name)));
 			if(state&&state.text!==state.original)notes.push(sdesc(_('Unsaved draft for %s.').format(name)));
 		}
-		dom.content(controls.info,notes);
+		// Written only when it changes: the box is a live region, and Retry keeps its focus.
+		var sig=name+'\n'+notes.map(function(n){return n.textContent;}).join('\n');
+		if(controls.infoSig!==sig){
+			controls.infoSig=sig;
+			dom.content(controls.info,notes);
+		}
 	},
 
 	editableRule:function(){
@@ -3705,12 +4385,15 @@ return view.extend({
 		var data=state.text,err=validateRules(data);
 		if(err){notify(_('Error: %s').format(err),'danger');return;}
 		var warnings=ruleWarn(data,this.getClasses().map(function(c){return c.name;}));
-		var path=RULES_DIR+name,written=false,modal=false;
+		var path=RULES_DIR+name,written=false;
 		var makeActive=!!(this.ruleControls&&this.ruleControls.active&&this.ruleControls.active.checked);
 		if(makeActive&&!rulePattern(name)){
 			notify(_('%s cannot be made the active rule set: use only letters, digits, space and . _ + - in the file name.').format(name),'danger');
 			return;
 		}
+		if(!/^\s*[^#\s]/m.test(data)&&!await confirmDialog(_('No rules in this file'),
+			_('%s holds no rules, so with it active qosify treats all traffic as the default class. Save it anyway?').format(name),_('Save & Apply'),true))return;
+		if(this.savingRule||this.editableRule()!==state)return;
 		this.savingRule=state.saving=true;
 		this.renderRuleEditor(false);
 		this.lock();
@@ -3724,10 +4407,9 @@ return view.extend({
 					_('Overwrite'),true);
 				if(!overwrite)return;
 			}
-			ui.showModal(_('Saving'),[E('p',{},_('Writing rules and reloading qosify...'))]);
-			modal=true;
+			busyModal(_('Saving'),[E('p',{},_('Writing rules and reloading qosify...'))]);
 			var encoded=configData(data);
-			var result=await callFileWrite(name,encoded,onDisk.data);
+			var result=await callFileWrite(name,encoded,onDisk.stamp);
 			if(result&&result.conflict)
 				throw new Error(_('%s changed again on disk. Review the file and try saving again.').format(path));
 			if(!result||!result.saved)throw new Error(_('Could not write %s.').format(path));
@@ -3736,9 +4418,13 @@ return view.extend({
 			state.size=configBytes(encoded).length;
 			written=true;
 			if(makeActive)await this.activateRules(name);
-			await this.applyService();
-			var msg=await this.checkShapingForSave(_('Rules in %s saved').format(name));
-			notify(msg.text,msg.kind);
+			var act=makeActive?null:activeRuleNames(await listConfigs().catch(function(){return null;}));
+			if(act&&act.indexOf(name)<0)notify(_('%s saved. It is not the active rule set, so qosify was not reloaded.').format(path),'info');
+			else{
+				await this.applyService();
+				var msg=await this.checkShapingForSave(_('Rules in %s saved').format(name));
+				notify(msg.text,msg.kind);
+			}
 			warnings.forEach(function(t){notify(t,'warning');});
 		}
 		catch(e){
@@ -3746,7 +4432,7 @@ return view.extend({
 				_('Could not save %s: %s').format(path,e),'danger');
 		}
 		finally{
-			if(modal)ui.hideModal();
+			busyDone();
 			state.saving=this.savingRule=false;
 			this.unlock();
 			this.renderRuleEditor(false);
@@ -3757,30 +4443,54 @@ return view.extend({
 	// Points `list defaults` in /etc/config/qosify at this one file, so qosify loads
 	// only that rule set. Skipped when it already is the only one loaded.
 	activateRules:async function(name,force){
-		var a=activeRuleNames(this.ruleFiles);
-		if(!force&&a&&a.length===1&&a[0]===name)return;
-		var cur=await readConfig('qosify');
-		var next=configData(setDefaultsList(configText(cur.data),rulePattern(name)));
-		var result=await callFileWrite('qosify',next,cur.data);
+		// Read now, as another session can have switched since the last poll. With the
+		// list unknown, the config is written.
+		var index=force?null:await listConfigs().catch(function(){return null;}),a=activeRuleNames(index);
+		if(index&&!index.files.some(function(f){return f.name===name;}))
+			throw new Error(_('%s is no longer on the router.').format(RULES_DIR+name));
+		if(a&&a.length===1&&a[0]===name)return;
+		if(!rulePattern(name))
+			throw new Error(_('%s cannot be made the active rule set: use only letters, digits, space and . _ + - in the file name.').format(name));
+		var cur=await readConfig('qosify'),old=this._qs&&fileMoved(this._qs,cur);
+		var text=setDefaultsList(configText(cur.data),rulePattern(name)),big=sizeError(text);
+		if(big)throw new Error(big);
+		var next=configData(text);
+		var result=await callFileWrite('qosify',next,cur.stamp);
 		if(!result||!result.saved)throw new Error(_('Could not update %s.').format(UCI_PATH));
-		await callUciRevert('qosify');
-		uci.unload('qosify');
-		await uci.load('qosify');
+		try{
+			await callUciRevert('qosify');
+			await reloadUci();
+		}
+		catch(e){e.written=true;throw e;}
+		// The page changed the file itself, so the next config save must not warn about it,
+		// unless quick settings still show what was there before a change made elsewhere.
+		finally{await this.reloadEditor('qos-config-ta',UCI_PATH,old);}
 	},
 
-	clearCfg:function(){
-		return confirmDialog(_('Clear editor'),_('Empty the config editor? Nothing is written until you click Save & Apply.'),_('Clear')).then(function(go){
+	// Revert is live only while the config editor differs from the file it loaded;
+	// renderRuleEditor() does the same for the rules editor.
+	syncRevert:function(){
+		var ta=$('qos-config-ta'),b=$('qos-config-ta-rv');
+		if(ta&&b)b.disabled=this.readonly||ta.value===(ta.dataset.orig||'').replace(/\r\n?/g,'\n');
+	},
+
+	// Drops the edits and loads the file from the router again; nothing is written.
+	revertCfg:function(){
+		var self=this;
+		return confirmDialog(_('Revert changes'),_('Discard the unsaved changes to %s?').format(UCI_PATH),_('Revert'),true).then(function(go){
 			var ta=$('qos-config-ta');
-			if(go&&ta)ta.value='';
+			if(!go||!ta)return;
+			ta.value=ta.dataset.orig||'';
+			return self.reloadEditor('qos-config-ta',UCI_PATH,true);
 		});
 	},
-	clearRules:function(){
+	revertRules:function(){
 		var self=this,name=self.ruleName,state=self.editableRule();
 		if(!state)return;
-		return confirmDialog(_('Clear editor'),_('Empty the rules editor? Nothing is written until you click Save & Apply.'),_('Clear')).then(function(go){
-			if(!go)return;
-			state.text='';
-			if(self.ruleName===name)self.renderRuleEditor(true);
+		return confirmDialog(_('Revert changes'),_('Discard the unsaved changes to %s?').format(RULES_DIR+name),_('Revert'),true).then(function(go){
+			if(!go||state.saving)return;
+			state.text=state.original;
+			return self.loadRule(name);
 		});
 	},
 
@@ -3797,13 +4507,12 @@ return view.extend({
 	doReset:function(){
 		var self=this;
 		self.lock();
-		ui.showModal(_('Resetting'),[E('p',{},_('Restoring defaults...'))]);
-		return callUciRevert('qosify').then(function(){
-			return Promise.all([
-				fs.read('/usr/share/qosify-luci/qosify'),
-				fs.read('/usr/share/qosify-luci/00-defaults.conf')
-			]);
-		}).then(function(t){
+		busyModal(_('Resetting'),[E('p',{},_('Restoring defaults...'))]);
+		var written=false;
+		return Promise.all([
+			fs.read('/usr/share/qosify-luci/qosify'),
+			fs.read('/usr/share/qosify-luci/00-defaults.conf')
+		]).then(function(t){
 			// The template lists /etc/qosify/*.conf; a reset loads the default rules only,
 			// and any other rules file stays on disk, inactive.
 			return restoreConfig('qosify',setDefaultsList(t[0],rulePattern(DEFAULT_RULES))).catch(function(e){
@@ -3814,17 +4523,19 @@ return view.extend({
 				});
 			});
 		}).then(function(){
-			uci.unload('qosify');
-			return uci.load('qosify');
+			written=true;
+			return callUciRevert('qosify');
+		}).then(function(){
+			return reloadUci();
 		}).then(function(){
 			return self.applyService();
 		}).then(function(){
-			ui.hideModal();
 			notify(_('Reset to defaults, applied.'),'info');
-			return self.refreshAll();
+			return self.refreshAll().finally(busyDone);
 		}).catch(function(e){
-			ui.hideModal();
-			notify(_('Reset failed: %s').format(e),'danger');
+			busyDone();
+			notify((written?_('Reset to defaults, but qosify could not apply it: %s'):_('Reset failed: %s')).format(e),'danger');
+			return self.refreshAll();
 		}).finally(function(){self.unlock();});
 	},
 
@@ -3858,6 +4569,7 @@ return view.extend({
 				if(n<1||n>portMax()){notify(_('Port must be 1-%d.').format(portMax()),'danger');return;}
 				pn.push(n);
 			}
+			val=pp.map(trim).join('-');
 			if(pn.length===2&&pn[0]>pn[1]){notify(_('Range start must not exceed end.'),'danger');return;}
 		}else if(/[\s#]/.test(val)){notify(_('No spaces or # allowed in patterns or addresses.'),'danger');return;}
 		if(ty==='ipv4:'){
@@ -3865,6 +4577,7 @@ return view.extend({
 		}
 		// inet_pton(AF_INET6) also takes the IPv4-mapped form, so allow dots here
 		if(ty==='ipv6:'&&!ip6Ok(val)){notify(_('Enter a single IPv6 address (qosify does not accept CIDR or a %zone suffix).'),'danger');return;}
+		if(/^dns/.test(ty))val=val.toLowerCase();
 		var pfx=pr?'+':'';
 		var ta=$('qos-rules-ta');if(!ta)return;
 		var lines=[];
@@ -3893,10 +4606,10 @@ return view.extend({
 			if(!/^[a-zA-Z0-9_]+$/.test(nm)){notify(_('A section name may only contain letters, digits and underscores.'),'danger');return;}
 		}
 		if(ty==='defaults'&&secs.some(function(x){return x.type==='defaults';})){notify(_('A config defaults section already exists.'),'danger');return;}
-		// class and alias share one name space in qosify.init, and the daemon adds
+		// uci section names are unique across all types, and the daemon adds
 		// tcp_default and udp_default itself.
 		var cls=(ty==='class'||ty==='alias');
-		if(nm&&secs.some(function(x){return cls?(x.type==='class'||x.type==='alias')&&x.name===nm:x.type===ty&&x.name===nm;})){notify(_('Section %s already exists.').format(nm),'danger');return;}
+		if(nm&&secs.some(function(x){return x.name===nm;})){notify(_('Section %s already exists.').format(nm),'danger');return;}
 		if(cls&&(nm==='tcp_default'||nm==='udp_default')){notify(_('%s is a reserved name.').format(nm),'danger');return;}
 		var s='config '+ty+(nm?" '"+nm+"'":'');
 		var div=$('qac-opts-'+p);
@@ -3910,6 +4623,7 @@ return view.extend({
 		}
 		var cv=ta.value.replace(/\s+$/,'');
 		ta.value=cv+(cv?'\n\n':'')+s+'\n';
+		this.syncRevert();
 		if(nm)nmEl.value='';
 		for(i=0;i<els.length;i++){
 			if(els[i].tagName==='SELECT')els[i].selectedIndex=0;
@@ -3933,7 +4647,8 @@ return view.extend({
 			callRcList('qosify',true).catch(nul),
 			callQosifyStatus().catch(nul),
 			listConfigs().then(fillRuleCounts).catch(nul),
-			withFiles?readConfigText('qosify').catch(nul):null
+			withFiles?readConfigText('qosify').catch(nul):null,
+			callQosifyStats().catch(nul)
 		]).then(function(d){
 			var rc=d[1]&&d[1].qosify;
 			var running=d[0]!==null?isRunning(d[0]):null;
@@ -3952,13 +4667,12 @@ return view.extend({
 				files:d[3],
 				cfgStat:d[3]&&d[3].config,
 				cfgRaw:d[4],
+				stats:d[5]&&!d[5].error?d[5]:null,
 				qstatus:null
 			};
 			if(withFiles){
-				self._cfgOk=(ctx.cfgRaw||'').length>10&&HAS_CFG.test(ctx.cfgRaw||'');
 				if(ctx.cfgRaw===null)notify(_('%s could not be read — the editor is left empty and will not be saved over it.').format(UCI_PATH),'danger');
 			}
-			ctx.cfgOk=self._cfgOk;
 			return self.uptime(d[0]).then(function(u){ctx.uptime=u;return ctx;});
 		});
 	},
@@ -3985,19 +4699,19 @@ return view.extend({
 	// forks, and the parts of the page that hold user input or focus are patched
 	// in place rather than rebuilt.
 	refreshOverview:function(){
-		var self=this;
+		var self=this,failed=false;
 		self.lock();
-		uci.unload('qosify');
 		// uci.load() rejects when the config is missing; the service table must still refresh.
-		return uci.load('qosify').catch(function(){}).then(function(){
+		return reloadUci().catch(function(){failed=true;}).then(function(){
 			return self.gatherCtx(false);
 		}).then(function(ctx){
+			if(failed&&ctx.files&&!ctx.files.config)uci.unload('qosify');
 			self.updateSvcTable(ctx);
 			self.fillSect('qos-cfg-sect',self.buildCfgSect(ctx));
 			var bd=$('q-en-badge');
 			if(bd){
-				var sn=ifSect(),w=(sn&&uci.get('qosify',sn.id))||{};
-				self.updateEnBadge(bd,ctx,w['.name']!=null&&!uciBool(w.disabled,false));
+				var qs=self._qs.sn,sn=qs&&uci.get('qosify',qs.id)?qs:ifSect(),w=(sn&&uci.get('qosify',sn.id))||{};
+				self.updateEnBadge(bd,ctx,w['.name']!=null&&!uciBool(w.disabled,false),sn,w);
 			}
 			return self.updateRuleFiles(ctx.files).then(function(){return ctx;});
 		}).finally(function(){self.unlock();});
@@ -4016,12 +4730,11 @@ return view.extend({
 		var self=this;
 		if(self.currentTab!=='st'||self._st)return Promise.resolve();
 		self._st=true;
-		var ex=self.readonly?Promise.resolve(null):L.resolveDefault(fs.exec('/usr/sbin/qosify-status',[]),null);
 		return callServiceList('qosify').catch(function(){return null;}).then(function(d){
 			var ctx={running:d?isRunning(d):null,qstatus:self.readonly?'':null};
 			var stb=$('qos-st-body');
 			if(stb)self.fillStatus(stb,ctx);
-			return ex.then(function(r){
+			return (self.readonly||ctx.running===false?Promise.resolve(null):L.resolveDefault(fs.exec('/usr/sbin/qosify-status',[]),null)).then(function(r){
 				ctx.qstatus=self.readonly?'':((r&&r.stdout)||'');
 				if(stb)self.fillStatus(stb,ctx);
 			});
@@ -4031,17 +4744,22 @@ return view.extend({
 	// Refresh saved files while keeping unsaved editor changes.
 	refreshAll:function(which){
 		var self=this;
+		// The form is rebuilt from the saved config, so say so when it held unsaved input.
+		if(which!=='qs'&&[].some.call(document.querySelectorAll('#qos-qs-sect [data-q]'),function(e){
+			if(e.options)return e.selectedIndex!==Math.max(0,[].findIndex.call(e.options,function(o){return o.defaultSelected;}));
+			return e.type==='checkbox'?e.checked!==e.defaultChecked:e.value!==e.defaultValue;
+		}))notify(_('Unsaved quick settings were replaced with the saved config.'),'warning');
 		return self.refreshOverviewFull().then(function(){
 			self.refreshClasses();
 			return Promise.all([
-				self.reloadEditor('qos-config-ta',UCI_PATH,which==='cfg'),
+				self.reloadEditor('qos-config-ta',UCI_PATH,true),
 				self.ruleName?self.loadRule(self.ruleName):null
 			]);
 		});
 	},
 
-	reloadEditor:function(id,path,force){
-		var el=$(id);
+	reloadEditor:function(id,path,old){
+		var self=this,el=$(id);
 		if(!el)return Promise.resolve();
 		return Promise.all([
 			L.resolveDefault(readConfigText('qosify'),null),
@@ -4049,21 +4767,23 @@ return view.extend({
 		]).then(function(r){
 			var disk=r[0];
 			if(disk==null)return;
+			// The app's own write is no reason to ask before a quick settings save.
+			if(self._qs&&!old&&!CFG_BAD)stampFile(self._qs,r[1]);
 			var dirty=(el.dataset.orig!=null&&el.value!==el.dataset.orig);
-			if(dirty&&!force&&el.value!==disk){
-				notify(_('%s changed on disk — your unsaved edits are still in the editor.').format(path),'warning');
+			if(dirty&&el.value!==disk){
+				// The file still holds the text last loaded or saved: only the editor moved on.
+				if(disk===el.dataset.orig)stampFile(el,r[1]);
+				else notify(_('%s changed on disk — your unsaved edits are still in the editor.').format(path),'warning');
 				return;
 			}
 			el.value=disk;
 			el.dataset.orig=disk;
 			stampFile(el,r[1]);
-		});
+		}).finally(function(){self.syncRevert();});
 	}
 });
 JSEOF
 	[ -s "$VIEW_DIR/main.js" ] || { echo "[ERROR] Failed writing $VIEW_DIR/main.js"; exit 1; }
-	# Versioned stylesheet URL, so an update is not served from the browser cache.
-	sed -i "s/@VERSION@/$VERSION/" "$VIEW_DIR/main.js"
 	cat > "$VIEW_DIR/qosify.css" << 'CSSEOF' || fail "$VIEW_DIR/qosify.css"
 /* SPDX-License-Identifier: MIT */
 
@@ -4079,6 +4799,8 @@ JSEOF
 	/* The table cell padding; every box and row uses it, so all tabs line up. */
 	--qos-pad: .45em .75em;
 	--qos-ctl: 2.4em;
+	/* The label column of the Overview boxes and the quick settings. */
+	--qos-lab: 15.5em;
 }
 
 /* The service bar is the theme's own .cbi-page-actions, sized and drawn as
@@ -4117,9 +4839,9 @@ JSEOF
 	border-top-color: var(--qos-ln);
 }
 
-/* A folding section is a details.cbi-section whose summary holds the theme's h3. */
+/* A folding section is a details.cbi-section whose summary is the title bar and
+   holds the theme's h3. */
 #qos-app .cbi-section > summary {
-	margin: 0 0 var(--qos-gap);
 	cursor: pointer;
 	list-style: none;
 }
@@ -4130,8 +4852,6 @@ JSEOF
 
 #qos-app .cbi-section > summary::before {
 	content: "\25B8";
-	display: inline-block;
-	width: 1.1em;
 	transition: transform .15s;
 }
 
@@ -4140,126 +4860,78 @@ JSEOF
 }
 
 #qos-app details.cbi-section:not([open]) > summary {
-	margin-bottom: 0;
+	border-bottom: 0;
 }
 
 #qos-app summary > h3 {
-	display: inline;
 	margin: 0;
-}
-
-/* Quick Add and Reference folds, and every Advanced section, each get their
-   own box, drawn like the quick settings and counters boxes, with a heading
-   sized to the rest of the app. */
-#qos-app .qa > details.cbi-section,
-#qos-app .cbi-section.qos-box {
-	margin: 0 0 var(--qos-gap);
-	padding: var(--qos-pad);
-	border: 1px solid var(--qos-bd);
-	border-radius: var(--qos-r);
-}
-
-#qos-app .qa > details.cbi-section > summary > h3,
-#qos-app .qos-box > h3 {
-	font-size: 1em;
-	font-weight: 600;
-	line-height: 1.4;
 	padding: 0;
+	border: 0;
+	font: inherit;
 }
 
-#qos-app .qos-box > h3 {
-	margin: 0 0 var(--qos-gap);
+#qos-app .qos-in {
+	padding: .6em .75em;
 }
 
-/* Advanced: every section is a box with a table and its buttons on the right. */
-#qos-ad .cbi-page-actions {
+/* A one-line explanation with its button beside it, in place of a one-row table. */
+#qos-ad .qos-inline {
 	display: flex;
-	justify-content: flex-end;
-	gap: .4em;
-	margin: var(--qos-gap) 0 0;
-}
-
-#qos-ad .cbi-page-actions::after {
-	content: none;
-}
-
-/* Bootstrap floats an action button left; every Advanced button sits right. */
-#qos-ad .cbi-page-actions > * {
-	float: none;
-	margin: 0;
-}
-
-/* Rules editor: a box like Quick Add, with the file select on one line (label
-   beside the field, as in the quick settings) and the buttons on the right. */
-/* Footstrap sets justify-content: space-between and a bottom hairline on .cbi-value
-   in a cascade layer; these unlayered rules take the label and field to the left. */
-#qos-ru-ed .cbi-value {
-	display: flex;
-	justify-content: flex-start;
-	border-bottom: 0;
 	align-items: center;
-	gap: .75em;
-	margin: 0 0 var(--qos-gap);
-	padding: 0;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: .5em var(--qos-gap);
+	padding: .75em;
 }
 
-#qos-ru-ed label.cbi-value-title {
-	flex: 0 0 auto;
-	float: none;
+#qos-ad .qos-inline-txt {
+	flex: 1 1 20em;
+	min-width: 0;
+	opacity: .75;
+	font-size: .9em;
+}
+
+/* Rules editor: the file select and the active tick are in the title bar. */
+#qos-app #qos-ru-ed > h3 {
+	gap: .4em 1em;
+}
+
+#qos-ru-ed > h3 select {
+	flex: 0 1 22em;
 	width: auto;
+	min-width: 0;
+	height: 2em;
 	margin: 0;
-	padding: 0;
-	text-align: left;
+	padding-top: 0;
+	padding-bottom: 0;
+	box-sizing: border-box;
 	font-weight: normal;
 }
 
-#qos-ru-ed .cbi-value-field {
-	flex: 0 1 28em;
-	float: none;
-	width: auto;
-	margin: 0;
-	padding: 0;
-	min-width: 0;
-}
-
-#qos-ru-ed .cbi-value-field select {
-	width: 100%;
-	height: var(--qos-ctl);
-	box-sizing: border-box;
-}
-
-#qos-ru-ed .qos-ru-active {
-	margin: 0 0 var(--qos-gap);
-}
-
-#qos-ru-ed .qos-ru-head .cbi-section-descr,
-#qos-ru-ed .qos-ru-head p {
-	margin: 0 0 var(--qos-gap);
-}
-
-#qos-ru-ed #qos-rules-ta {
-	display: block;
-	padding: var(--qos-pad);
-	color: inherit;
-	background: var(--background-color-high, transparent);
-	border: 1px solid var(--qos-bd);
-	border-radius: var(--qos-r);
-}
-
-#qos-ru-ed .cbi-page-actions {
-	display: flex;
-	justify-content: flex-end;
+#qos-ru-ed > h3 label {
+	display: inline-flex;
+	align-items: center;
 	gap: .4em;
-	margin: var(--qos-gap) 0 0;
-}
-
-#qos-ru-ed .cbi-page-actions::after {
-	content: none;
-}
-
-#qos-ru-ed .cbi-page-actions > * {
-	float: none;
 	margin: 0;
+	font-size: 1em;
+	font-weight: normal;
+	text-transform: none;
+}
+
+#qos-ru-ed #qos-rule-info {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .4em 1.5em;
+	padding: var(--qos-pad);
+	border-bottom: 1px solid var(--qos-ln);
+}
+
+#qos-ru-ed #qos-rule-info > * {
+	margin: 0;
+}
+
+#qos-ru-ed #qos-rule-info:empty {
+	display: none;
 }
 
 #qos-ad-bk .th:last-child,
@@ -4283,39 +4955,746 @@ JSEOF
 	font-variant-numeric: tabular-nums;
 }
 
+/* Footstrap shows the first cell of a stacked row in capitals; option and class names
+   are case sensitive. */
 #qos-app .table code {
 	font-family: var(--font-mono, monospace);
+	text-transform: none;
 }
 
 /* The label column is narrower than the markup's 33%, so a value sits by its label. */
-#qos-svc-tbl .td:first-child {
-	width: 22%;
+.qos-svc-tbl .td:first-child {
+	width: var(--qos-lab);
 }
 
-#qos-cfg-sect .table,
-#qos-ad .table {
-	border-collapse: separate;
-	border-spacing: 0;
+/* Boxes in two columns, one column on a phone. */
+#qos-app .qos-two {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: var(--qos-gap);
+	margin-bottom: var(--qos-gap);
+}
+
+/* A framed box: one border, the title in a shaded bar, and tables, notes and
+   buttons inside it with no frame of their own. The first row under the bar
+   draws no line, as the bar has one. */
+#qos-app .cbi-section.qos-frame {
+	min-width: 0;
+	margin: 0 0 var(--qos-gap);
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+	box-shadow: none;
+}
+
+/* The grid spaces these itself. */
+#qos-app .qos-two > .cbi-section.qos-frame {
+	margin: 0;
+}
+
+#qos-app .qos-frame > h3,
+#qos-app .qos-frame > summary {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .2em .6em;
+	margin: 0;
+	padding: var(--qos-pad);
+	border-bottom: 1px solid var(--qos-ln);
+	background: var(--qos-hd);
+	font-size: 1em;
+	font-weight: 600;
+	line-height: 1.6;
+}
+
+/* The file or command a box shows, at the right of its title. */
+#qos-app .qos-frame > h3 > code {
+	margin-left: auto;
+	font-size: .85em;
+	font-weight: normal;
+	text-transform: none;
+}
+
+/* The buttons close a box. A theme pads, floats and draws its action bar its own
+   way, so all of that is set here. */
+#qos-app .qos-frame > .cbi-page-actions,
+#qos-app #qos-svc-btns {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: .4em;
+	margin: 0;
+	padding: .6em .75em;
+	border: 0;
+	border-top: 1px solid var(--qos-ln);
+	background: var(--qos-hd);
+}
+
+#qos-app .qos-frame > .cbi-page-actions::before,
+#qos-app .qos-frame > .cbi-page-actions::after {
+	content: none;
+}
+
+#qos-app .qos-frame > .cbi-page-actions > * {
+	float: none;
+	margin: 0;
+}
+
+#qos-app .qos-frame > .cbi-section-descr {
+	margin: 0;
+	padding: var(--qos-pad);
+	border-bottom: 1px solid var(--qos-ln);
+	color: inherit;
+	font-size: .9em;
+}
+
+#qos-app .qos-frame > .table {
+	border: 0;
+	border-radius: 0;
+}
+
+#qos-app .qos-frame > .table .tr:first-child > .td {
+	border-top: 0;
+}
+
+#qos-app .qos-frame > p,
+#qos-app .qos-frame > .cbi-value-description {
+	margin: 0;
+	padding: var(--qos-pad);
+	border-top: 1px solid var(--qos-ln);
+}
+
+/* The title says what the figures are, so the headings only add a second bar. */
+#qos-svc-sect .qos-cnt .table .cbi-section-table-titles {
+	display: none;
+}
+
+#qos-app .qos-cnt > h3 > small {
+	color: inherit;
+	font-size: .85em;
+	font-weight: normal;
+	opacity: .75;
+}
+
+#qos-svc-sect .qos-cnt .table .td:nth-child(n+2) {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-app .qos-cn-note {
+	opacity: .75;
+	font-size: .9em;
+}
+
+@media (max-width: 700px) {
+	#qos-app .qos-two {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+/* Live: framed boxes, tin colours as in the tables. */
+#qos-lv .qos-lv-top {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: .75em;
+	margin: 0 0 var(--qos-gap);
+}
+
+#qos-lv .qos-lv-state {
+	display: inline-flex;
+	align-items: center;
+	gap: .5em;
+	margin-right: auto;
+}
+
+#qos-lv .qos-lv-state:not(:empty)::before {
+	content: "";
+	width: .55em;
+	height: .55em;
+	border-radius: 50%;
+	background: var(--qos-c-green);
+	animation: qos-lv-pulse 1.6s ease-in-out infinite;
+}
+
+#qos-lv .qos-lv-state.off::before {
+	background: var(--qos-c-none);
+	animation: none;
+}
+
+@keyframes qos-lv-pulse {
+	50% {
+		opacity: .25;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	#qos-lv .qos-lv-state:not(:empty)::before {
+		animation: none;
+	}
+}
+
+#qos-lv .qos-lv-seg {
+	display: inline-flex;
+}
+
+#qos-lv .qos-lv-seg .cbi-button {
+	margin: 0;
+}
+
+#qos-lv .qos-lv-seg .cbi-button:not(:first-child) {
+	margin-left: -1px;
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+}
+
+#qos-lv .qos-lv-seg .cbi-button:not(:last-child) {
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
+#qos-lv .qos-sw {
+	display: inline-block;
+	flex: none;
+	width: .7em;
+	height: .7em;
+	margin-right: .5em;
+	border-radius: 2px;
+}
+
+/* A class line drawn with dashes shows them in its swatch too. */
+#qos-lv .qos-sw-ln {
+	width: 1.4em;
+	height: 0;
+	border-top: 3px solid;
+	border-radius: 0;
+	vertical-align: middle;
+}
+
+#qos-lv .qos-lv-kpi {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: var(--qos-gap);
+	margin: 0 0 var(--qos-gap);
+}
+
+#qos-lv .qos-lv-kpi > div {
+	min-width: 0;
+	padding: var(--qos-pad);
 	border: 1px solid var(--qos-bd);
 	border-radius: var(--qos-r);
 }
 
-#qos-cfg-sect .table .th,
-#qos-ad .table .th {
+#qos-lv .qos-lv-kpi b,
+#qos-lv .qos-lv-big {
+	font-size: 1.6em;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-lv small,
+#qos-lv .qos-lv-sub {
+	font-size: .85em;
+	font-weight: normal;
+	color: inherit;
+	opacity: .7;
+}
+
+#qos-lv .qos-lv-row {
+	display: grid;
+	gap: 0 var(--qos-gap);
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+#qos-lv .qos-lv-row1 {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+#qos-lv .qos-lv-row2 {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+#qos-lv .qos-lv-row4 {
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* A graph or a message is as tall as the boxes beside it. */
+#qos-lv-tr,
+#qos-lv-dl,
+#qos-lv-pk,
+#qos-lv-pk-b {
+	display: flex;
+	flex-direction: column;
+}
+
+#qos-lv-pk-b,
+#qos-lv-row .qos-lv-wait {
+	flex: 1;
+}
+
+#qos-lv .qos-lv-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .3em;
+	margin-left: auto;
+	font-size: .85em;
+	font-weight: normal;
+}
+
+#qos-lv .qos-lv-chips:empty {
+	display: none;
+}
+
+#qos-lv .qos-lv-chips > span {
+	display: inline-flex;
+	align-items: center;
+	padding: 0 .7em;
+	border: 1px solid var(--qos-bd);
+	border-radius: 1em;
+}
+
+/* A fixed width, so the names stay put while the figures change. */
+#qos-lv .qos-lv-chips b {
+	min-width: 2.6em;
+	margin-left: .5em;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-lv .qos-lv-bd {
+	padding: .75em;
+}
+
+#qos-lv .qos-lv-bd > p {
+	margin: 0;
+}
+
+/* A box without data yet is as large as with it, and its message is in the middle. */
+#qos-lv .qos-lv-wait {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-sizing: border-box;
+	text-align: center;
+}
+
+#qos-lv #qos-lv-tp-b.qos-lv-wait {
+	min-height: 18.7em;
+}
+
+#qos-lv #qos-lv-tr-b.qos-lv-wait {
+	min-height: max(11.5em, var(--qos-tins) * 2em + 1.5em);
+}
+
+#qos-lv #qos-lv-dl-b.qos-lv-wait {
+	min-height: calc(var(--qos-tins) * 1.9em + 3.4em);
+}
+
+#qos-lv #qos-lv-pk-b.qos-lv-wait {
+	min-height: 12.7em;
+}
+
+#qos-lv #qos-lv-sh-b.qos-lv-wait {
+	min-height: calc(var(--qos-rows) * 2em + 2em);
+}
+
+/* The figures left and right of the lines are text over the page, not in the
+   stretched drawing, so they keep their shape at any width. */
+#qos-lv .qos-lv-plot {
+	position: relative;
+	height: 15em;
+	margin: .5em 1em 0 3em;
+}
+
+#qos-lv #qos-lv-pk .qos-lv-plot {
+	flex: 1 0 9em;
+	height: auto;
+}
+
+#qos-lv #qos-lv-pk .qos-lv-svg {
+	position: absolute;
+	inset: 0;
+}
+
+#qos-lv .qos-lv-svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	overflow: visible;
+}
+
+#qos-lv .qos-lv-gl {
+	stroke: var(--qos-ln);
+	stroke-width: 1;
+	vector-effect: non-scaling-stroke;
+}
+
+#qos-lv .qos-lv-line {
+	fill: none;
+	stroke-width: 2;
+	stroke-linejoin: round;
+	vector-effect: non-scaling-stroke;
+}
+
+#qos-lv .qos-lv-y {
+	right: calc(100% + .7em);
+	opacity: .7;
+	position: absolute;
+	font-size: .8em;
+	line-height: 1;
+	white-space: nowrap;
+	transform: translateY(-50%);
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-lv .qos-lv-dot,
+#qos-lv .qos-lv-cur i {
+	position: absolute;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	transform: translate(-50%, -50%);
+}
+
+#qos-lv .qos-lv-ax {
+	position: relative;
+	height: 1.2em;
+	margin: .5em 1em 0 3em;
+	font-size: 1em;
+}
+
+/* Room for six figures. */
+#qos-lv-pk .qos-lv-plot,
+#qos-lv-pk .qos-lv-ax {
+	margin-left: 4em;
+}
+
+#qos-lv .qos-lv-ax span {
+	position: absolute;
+	font-size: .8em;
+	opacity: .7;
+	transform: translateX(-50%);
+}
+
+#qos-lv .qos-lv-cur {
+	display: none;
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	width: 0;
+	border-left: 1px dashed var(--qos-bd);
+	pointer-events: none;
+}
+
+#qos-lv .qos-lv-cur i {
+	box-sizing: border-box;
+	border: 2px solid;
+	background: var(--background-color-high, var(--qos-f-bg));
+}
+
+#qos-lv .qos-lv-tip {
+	display: none;
+	position: absolute;
+	z-index: 2;
+	top: 0;
+	padding: .4em .7em;
+	font-size: .85em;
+	line-height: 1.6;
+	white-space: nowrap;
+	background: var(--background-color-high, var(--qos-f-bg));
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+	pointer-events: none;
+}
+
+#qos-lv .qos-lv-ago {
+	opacity: .7;
+}
+
+#qos-lv .qos-lv-tip > div:not(.qos-lv-ago),
+#qos-lv .qos-lv-tl > div {
+	display: flex;
+	align-items: center;
+}
+
+#qos-lv .qos-lv-tip b,
+#qos-lv .qos-lv-tl b {
+	margin-left: auto;
+	padding-left: 1.2em;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-lv .qos-lv-tr {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: .75em 1.5em;
+}
+
+#qos-lv .qos-lv-pw {
+	position: relative;
+	width: 10em;
+}
+
+#qos-lv .qos-lv-pw > div {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	line-height: 1.3;
+}
+
+#qos-lv .qos-lv-pw b {
+	font-size: 1.4em;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-lv .qos-lv-pie {
+	display: block;
+	width: 100%;
+}
+
+#qos-lv .qos-lv-pie circle {
+	fill: none;
+	stroke-width: 15;
+}
+
+#qos-lv .qos-lv-ring {
+	stroke: var(--qos-ln);
+}
+
+#qos-lv .qos-lv-tl {
+	flex: 1 1 10em;
+	max-width: 20em;
+	line-height: 2;
+}
+
+#qos-lv .qos-lv-bar {
+	height: .45em;
+	border-radius: .25em;
+	background: var(--qos-ln);
+	overflow: hidden;
+}
+
+#qos-lv .qos-lv-bar i {
+	display: block;
+	height: 100%;
+	border-radius: .25em;
+}
+
+#qos-lv .qos-lv-tins > div,
+#qos-lv .qos-lv-list > div {
+	display: grid;
+	align-items: center;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-lv .qos-lv-tins > div {
+	grid-template-columns: minmax(0, 6.6em) minmax(0, 1fr) 4em minmax(0, 1fr) 3em;
+	gap: .7em;
+	line-height: 1.9;
+}
+
+/* With two CAKE modes the mode is in front of the tin's name. */
+#qos-lv .qos-lv-long > div {
+	grid-template-columns: minmax(0, 12em) minmax(0, 1fr) 4em minmax(0, 1fr) 3em;
+}
+
+#qos-lv .qos-lv-tins > div > span,
+#qos-lv .qos-lv-list > div > span:first-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+#qos-lv .qos-lv-tins b {
+	text-align: right;
+	font-weight: 600;
+}
+
+#qos-lv .qos-lv-th,
+#qos-lv .qos-lv-tin {
+	font-weight: 600;
+}
+
+#qos-lv .qos-lv-tins .qos-lv-th > :nth-child(2) {
+	grid-column: 2 / 4;
+}
+
+#qos-lv .qos-lv-tins .qos-lv-th > :nth-child(3) {
+	grid-column: 4 / 6;
+}
+
+/* Share by tin and class: a shaded row per tin with its classes under it. A long list
+   scrolls in its box, under the headings. */
+#qos-lv .qos-lv-list {
+	max-height: 37em;
+	padding: 0;
+	overflow-y: auto;
+}
+
+#qos-lv .qos-lv-list > div {
+	position: relative;
+	grid-template-columns: minmax(0, 17em) minmax(0, 1fr) 6em 4em;
+	gap: .8em;
+	padding: .28em .75em;
+	border-top: 1px solid var(--qos-ln);
+}
+
+#qos-lv .qos-lv-list > div > :nth-child(n+3) {
+	text-align: right;
+}
+
+#qos-lv .qos-lv-list > .qos-lv-th {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+	border-top: 0;
+	background: var(--background-color-high, var(--qos-f-bg));
+}
+
+#qos-lv .qos-lv-list > .qos-lv-tin {
 	background: var(--qos-hd);
-	padding: var(--qos-pad);
 }
 
+#qos-lv .qos-lv-list > .qos-lv-cls {
+	padding-left: 1.95em;
+}
+
+#qos-lv .qos-lv-tin::before,
+#qos-lv .qos-lv-cls::before {
+	content: "";
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: 0;
+	width: 3px;
+	background: var(--qos-tin);
+}
+
+#qos-lv .qos-lv-cls::before {
+	opacity: .4;
+}
+
+#qos-lv .qos-lv-spark {
+	display: block;
+	width: 100%;
+	height: 3.5em;
+	margin: .5em 0 .3em;
+}
+
+#qos-lv .qos-lv-note {
+	margin: .6em 0 0;
+	opacity: .7;
+	font-size: .9em;
+}
+
+@media (max-width: 900px) {
+	#qos-lv .qos-lv-list > div {
+		grid-template-columns: minmax(0, 16em) minmax(0, 1fr) 4.8em 3.4em;
+		gap: .5em;
+	}
+
+	#qos-lv .qos-lv-kpi {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@media (max-width: 1500px) {
+	#qos-lv .qos-lv-row4 {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
+@media (max-width: 1000px) {
+	#qos-lv .qos-lv-row3 {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	#qos-lv .qos-lv-row3 > #qos-lv-pk {
+		grid-column: 1 / -1;
+	}
+}
+
+@media (max-width: 600px) {
+	#qos-lv .qos-lv-row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	#qos-lv .qos-lv-list > div {
+		grid-template-columns: minmax(0, 12em) minmax(0, 1fr) 4.8em 3.4em;
+	}
+
+	#qos-lv .qos-lv-list small {
+		display: none;
+	}
+}
+
+/* Files: a fixed first column, status centred, the figures and dates right-aligned. */
 #qos-cfg-sect .table .th:first-child,
-#qos-ad .table .th:first-child {
-	border-top-left-radius: var(--qos-r);
+#qos-cfg-sect .table .td:first-child {
+	width: 42%;
 }
 
-#qos-cfg-sect .table .th:last-child,
-#qos-ad .table .th:last-child {
-	border-top-right-radius: var(--qos-r);
+#qos-ad .table .th:nth-child(2),
+#qos-ad .table .td:nth-child(2),
+#qos-cfg-sect .table .th:nth-child(2),
+#qos-cfg-sect .table .td:nth-child(2) {
+	text-align: center;
 }
 
+#qos-ad .table .th:nth-child(n+3),
+#qos-ad .table .td:nth-child(n+3),
+#qos-cfg-sect .table .th:nth-child(n+3),
+#qos-cfg-sect .table .td:nth-child(n+3) {
+	text-align: right;
+	white-space: nowrap;
+}
+
+/* A table in a box takes no border of its own: the box is the frame, and its title
+   bar the only shading, so the column headings are plain and quieter. */
+#qos-svc-sect .table,
+#qos-cfg-sect .table,
+#qos-ad .table {
+	border: 0;
+	border-radius: 0;
+}
+
+#qos-svc-sect .table .th,
+#qos-cfg-sect .table .th,
+#qos-cn .table .th,
+#qos-ad .table .th {
+	padding: var(--qos-pad);
+	border-top: 0;
+	background: none;
+	font-size: .92em;
+	font-weight: 600;
+	opacity: .8;
+}
+
+/* One row height whatever a row holds: text, a pill or a path. */
+#qos-svc-sect .table .td,
+#qos-cfg-sect .table .td,
+#qos-cn .table .td,
+#qos-ad .table .td {
+	padding: .35em .75em;
+	line-height: 1.8;
+}
+
+#qos-app .td .label,
+#qos-app .td code {
+	margin: 0;
+	line-height: 1.3;
+	vertical-align: middle;
+}
+
+#qos-svc-sect .table .tr:not(.cbi-section-table-titles):hover .td,
 #qos-cfg-sect .table .tr:not(.cbi-section-table-titles):hover .td,
 #qos-ad .table .tr:not(.cbi-section-table-titles):hover .td {
 	background: var(--qos-hd);
@@ -4326,13 +5705,23 @@ JSEOF
 	opacity: .75;
 }
 
-/* The buttons close a card. A theme pads its action bar differently above and
-   below (Bootstrap draws a filled bar with the buttons at the foot), so the bar
-   takes the same padding on both sides and a margin of the app's gap. */
-#qos-app .cbi-section > .cbi-page-actions {
-	margin-bottom: var(--qos-gap);
-	padding-top: .6em;
-	padding-bottom: .6em;
+/* The service buttons close the Files box. They sit outside it, as the box is
+   refilled on every tick, so the two borders are joined here. */
+#qos-app #qos-cfg-sect {
+	margin-bottom: 0;
+	border-bottom: 0;
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
+#qos-app #qos-svc-btns {
+	border: 1px solid var(--qos-bd);
+	border-top-color: var(--qos-ln);
+	border-radius: 0 0 var(--qos-r) var(--qos-r);
+}
+
+#qos-qs-sect .cbi-tabmenu {
+	margin: .6em .75em 0;
 }
 
 /* Reference panels inside a section. */
@@ -4406,6 +5795,7 @@ JSEOF
 }
 
 #qos-app .qa details:not(.cbi-section) .td {
+	white-space: normal;
 	padding: var(--qos-pad);
 	border-top: 1px solid var(--qos-ln);
 }
@@ -4414,13 +5804,46 @@ JSEOF
 	margin-bottom: 0;
 }
 
+/* Between a phone and about 900px the four buttons need more than the box has. */
+@media (min-width: 601px) and (max-width: 920px) {
+	#qos-ad-files {
+		overflow-x: auto;
+	}
+}
+
 #qos-ad-bk .qos-facts {
 	display: inline-flex;
+	align-items: center;
+	vertical-align: middle;
 	gap: .4em;
+}
+
+/* Room around the buttons, which fill these rows. */
+#qos-ad .table .tr:not(.cbi-section-table-titles) .td {
+	padding-top: .6em;
+	padding-bottom: .6em;
+}
+
+#qos-ad .cbi-section-descr,
+#qos-ad .qos-frame > .cbi-page-actions {
+	padding: .7em .75em;
+}
+
+#qos-ad .qos-inline {
+	padding: 1em .75em;
 }
 
 #qos-ad-bk .qos-fgap {
 	visibility: hidden;
+}
+
+/* The Active button is a state, not a missing action, so it stays readable. */
+#qos-ad-bk .qos-fon:disabled {
+	opacity: 1;
+	color: var(--text-color-high, inherit);
+	background: transparent;
+	border-color: var(--qos-bd);
+	cursor: default;
 }
 
 #qos-ad-bk .qos-fclr {
@@ -4434,37 +5857,66 @@ JSEOF
 	text-align: center;
 }
 
-/* The tc output takes the rest of the window: the viewport less the LuCI
-   header and the tab bar, caught by min-height on a short screen. The editors
-   are fitted to the window by fitEditor(); the calc() height only holds until
-   the first fit. Width is on the id so the theme's textarea width cannot win,
-   and resize: both keeps a wrong width correctable. */
+#qos-st-body {
+	container-type: inline-size;
+}
+
+/* As tall as the output. A tin table too wide even in small type scrolls sideways. */
+#qos-st-pre > code {
+	display: block;
+	min-width: calc(var(--qos-col, 80) * 1ch);
+	padding: 0;
+	border: 0;
+	font: inherit;
+	color: inherit;
+	background: none;
+	white-space: pre-wrap;
+}
+
 #qos-st-pre {
 	margin: 0;
 	padding: .75em;
-	overflow: auto;
-	white-space: pre;
-	height: calc(100vh - 310px);
-	min-height: 320px;
-	resize: vertical;
+	overflow-x: auto;
 	font-family: var(--font-mono, monospace);
-	font-size: 12px;
-	border: 1px solid var(--qos-bd);
-	border-radius: var(--qos-r);
+	font-size: 13px;
+	font-size: clamp(8.5px, calc((100cqi - 2em) / (var(--qos-col, 80) * .62)), 13px);
+	line-height: 1.5;
+	color: inherit;
+	background: none;
+	border: 0;
+	border-radius: 0;
 }
 
-#qos-config-ta,
-#qos-rules-ta {
+/* The editors are fitted to the window by fitEditor(); the calc() height only holds until
+   the first fit. Width is on the id so the theme's textarea width cannot win. The
+   text fills its box, which is the only frame. */
+#qos-app #qos-config-ta,
+#qos-app #qos-rules-ta {
 	width: 100%;
 	box-sizing: border-box;
 	height: calc(100vh - 300px);
 	min-height: 160px;
-	resize: both;
-	padding: 6px;
-	line-height: 1.4;
+	resize: vertical;
+	display: block;
+	max-width: none;
+	margin: 0;
+	padding: .75em;
+	line-height: 1.5;
 	tab-size: 4;
 	font-family: var(--font-mono, monospace);
-	font-size: 12px;
+	font-size: 13px;
+	color: inherit;
+	background: none;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+}
+
+/* With no border of its own a focused editor shows it along the box. */
+#qos-app #qos-config-ta:focus-visible,
+#qos-app #qos-rules-ta:focus-visible {
+	outline: 2px solid var(--primary-color-high, currentColor);
+	outline-offset: -2px;
 }
 
 /* Counters. Tin colours: bulk, best effort, video and voice take the theme's
@@ -4476,7 +5928,7 @@ JSEOF
 	--qos-f-green: #4daf4a; --qos-f-purple: #984ea3; --qos-f-orange: #ff7f00;
 	--qos-f-cyan: #17becf; --qos-f-forest: #1b7837; --qos-f-pine: #0f4d24;
 	--qos-f-grey: #5c5c5c; --qos-f-brown: #a65628; --qos-f-pink: #f781bf;
-	--qos-f-none: rgba(128, 128, 128, .45);
+	--qos-f-none: rgba(128, 128, 128, .45); --qos-f-bg: #fff;
 }
 
 :root[data-darkmode="true"] #qos-app {
@@ -4484,7 +5936,7 @@ JSEOF
 	--qos-f-green: #66bb6a; --qos-f-purple: #b085c0; --qos-f-orange: #ffa24d;
 	--qos-f-cyan: #4dd0e1; --qos-f-forest: #43a047; --qos-f-pine: #2e7d4f;
 	--qos-f-grey: #9e9e9e; --qos-f-brown: #c08050; --qos-f-pink: #f4a6cf;
-	--qos-f-none: rgba(160, 160, 160, .45);
+	--qos-f-none: rgba(160, 160, 160, .45); --qos-f-bg: #1b1b1b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -4493,7 +5945,7 @@ JSEOF
 		--qos-f-green: #66bb6a; --qos-f-purple: #b085c0; --qos-f-orange: #ffa24d;
 		--qos-f-cyan: #4dd0e1; --qos-f-forest: #43a047; --qos-f-pine: #2e7d4f;
 		--qos-f-grey: #9e9e9e; --qos-f-brown: #c08050; --qos-f-pink: #f4a6cf;
-		--qos-f-none: rgba(160, 160, 160, .45);
+		--qos-f-none: rgba(160, 160, 160, .45); --qos-f-bg: #1b1b1b;
 	}
 }
 
@@ -4509,22 +5961,20 @@ JSEOF
 	--qos-c-none: var(--qos-f-none);
 }
 
-/* A header table above a boxed body; bars and figures are updated in place. */
-#qos-cn .qbox,
+/* Dynamic Entries and DNS Entries: a header table above the body. */
 #qos-dyn .qbox {
 	overflow: hidden;
 	border: 1px solid var(--qos-bd);
 	border-radius: var(--qos-r);
 }
 
-#qos-cn .qbox + .qbox {
-	margin-top: var(--qos-gap);
-}
-
 #qos-cn .qhead,
 #qos-dyn .qhead {
-	background: var(--qos-hd);
 	border-bottom: 1px solid var(--qos-ln);
+}
+
+#qos-dyn .qhead {
+	background: var(--qos-hd);
 }
 
 #qos-cn .qhead .th,
@@ -4536,199 +5986,77 @@ JSEOF
 	white-space: nowrap;
 }
 
-#qos-cn .qbox .tr:not(.table-titles):hover .td,
+#qos-cn .tr:not(.table-titles):hover .td,
 #qos-dyn .qbox .tr:not(.table-titles):hover .td {
 	background: var(--qos-hd);
 }
 
-#qos-cn .cbi-progressbar {
-	height: .75em;
-	margin: 0;
-	min-width: 0;
-	border-radius: var(--qos-r);
-}
-
 #qos-cn .qn,
 #qos-dyn .qn {
-	width: 1%;
 	text-align: right;
 	white-space: nowrap;
 	font-variant-numeric: tabular-nums;
+}
+
+#qos-dyn .qn {
+	width: 1%;
+}
+
+/* The box's title bar draws the line above the headings. */
+#qos-cn .table .th {
+	padding: var(--qos-pad);
+	border-top: 0;
+	background: none;
+}
+
+#qos-cn .qos-tbl,
+#qos-cn .qos-tbl .td {
+	font-family: inherit;
+}
+
+#qos-cn .qos-tbl .td:first-child {
+	overflow-wrap: anywhere;
 }
 
 #qos-cn .qt .td {
 	font-weight: 600;
 }
 
-/* The measure sits at the right of the Traffic by CAKE Tin title, as a plain
-   select in the body font. */
-#qos-cn-tin-sect > h3 {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: .5em;
+/* A long class list scrolls inside its box, with the headings and the total in view. */
+#qos-cn .qos-cn-scroll {
+	max-height: 31em;
+	overflow-y: auto;
 }
 
-#qos-cn-measure {
-	display: flex;
-	align-items: center;
-	gap: .5em;
-	font-size: 14px;
-	font-weight: normal;
+#qos-cn .qos-cn-scroll .th,
+#qos-cn .qos-cn-scroll .qt .td {
+	position: sticky;
+	z-index: 1;
+	background: var(--background-color-high, var(--qos-f-bg));
 }
 
-#qos-cn-measure select {
-	width: auto;
-}
-
-/* Traffic by CAKE Tin: a box per direction, side by side while they fit. The
-   banner holds the direction over the donut and the column titles over the
-   table; in a narrow box both wrap, so the titles stay above the table and the
-   donut drops below it. */
-#qos-cn .qos-tins {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 26em), 1fr));
-	gap: var(--qos-gap);
-}
-
-#qos-cn .qos-tins .qbox {
-	min-width: 0;
-}
-
-#qos-cn .qos-tins .qbox + .qbox {
-	margin-top: 0;
-}
-
-#qos-cn .qos-tin-head,
-#qos-cn .qos-tin-body {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-}
-
-#qos-cn .qos-tin-head {
-	column-gap: var(--qos-gap);
-}
-
-/* As wide as the donut and its margin, so the titles sit over their columns. */
-#qos-cn .qos-tin-head > div {
-	flex: none;
-	box-sizing: border-box;
-	width: calc(9.5em + var(--qos-gap));
-	padding: var(--qos-pad);
-	padding-right: 0;
-}
-
-#qos-cn .qos-tin-body {
-	flex-wrap: wrap-reverse;
-	justify-content: center;
-}
-
-#qos-cn .qos-tin-head .table,
-#qos-cn .qos-tin-body .table {
-	flex: 1 1 18em;
-	margin: 0;
-}
-
-/* Arcs are stroked circles over a ring that shows where a tin has none. */
-#qos-cn .qos-donut {
-	position: relative;
-	flex: none;
-	width: 9.5em;
-	height: 9.5em;
-	margin: var(--qos-gap);
-}
-
-#qos-cn .qos-donut svg {
-	display: block;
-	width: 100%;
-	height: 100%;
-	fill: none;
-	stroke-width: 15;
-}
-
-#qos-cn .qos-donut .qos-ring {
-	stroke: var(--qos-ln);
-}
-
-#qos-cn .qos-donut div {
-	position: absolute;
+#qos-cn .qos-cn-scroll .th {
 	top: 0;
-	right: 0;
+	opacity: 1;
+}
+
+#qos-cn .qos-cn-scroll .qt .td {
 	bottom: 0;
-	left: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	font-size: .9em;
-	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
 }
 
-/* Traffic by Class under one mode: tin rows are shaded as the header is. Class
-   rows sit under the tin name, by the cell padding plus a swatch and its margin,
-   with their codepoints muted. The bars' column takes what the names and figures
-   leave. */
-#qos-cn .qos-bar {
-	width: 42%;
-	min-width: 4em;
+#qos-cn .qos-frame > div > p {
+	margin: 0;
+	padding: var(--qos-pad);
 }
 
-/* Same face and figures as the Tin tables: the class table takes the theme's
-   font throughout, with class names in the normal weight and codepoints muted,
-   not the theme's monospace chip for <code>. */
-#qos-cn .qos-cls,
-#qos-cn .qos-cls .th,
-#qos-cn .qos-cls .td {
-	font-family: inherit;
-	font-variant-numeric: tabular-nums;
-}
-
-#qos-cn .qos-cls .qos-nm {
-	font-weight: 500;
-}
-
-#qos-cn .qos-cls .cbi-progressbar {
-	height: .55em;
-}
-
-/* A tin row opens its group with a stripe in the tin's colour, and the class
-   rows below carry a fainter one, so the eye can follow a tin down the table. */
-#qos-cn .qos-cls .qos-grp > .td:first-child {
-	box-shadow: inset 3px 0 0 var(--qos-tin);
-}
-
-#qos-cn .qos-cls .qos-grp .td {
-	font-weight: 600;
-}
-
-#qos-cn .qos-cls .qos-in > .td:first-child {
-	box-shadow: inset 3px 0 0 color-mix(in srgb, var(--qos-tin) 35%, transparent);
-}
-
-/* Shares are secondary to the counts, so they step back. */
-#qos-cn .qos-cls .qos-in > .td:last-child {
-	opacity: .7;
-}
-
-#qos-cn .qbox .qos-grp .td {
-	background: var(--qos-hd);
+#qos-cn-msg > .alert-message {
+	margin: .6em;
 }
 
 /* Footstrap pins a table's titles under its top bar while the page scrolls.
-   In this clipped box they would pin to the box and cover the first rows. */
-#qos-cn .qos-cls .th {
+   These tables are short, so theirs stay put. */
+#qos-cn div:not(.qos-cn-scroll) > .qos-tbl .th {
 	position: static;
-}
-
-#qos-cn .qos-cls .qos-in > .td:first-child {
-	padding-left: 1.85em;
-}
-
-#qos-cn .qos-mk {
-	opacity: .75;
 }
 
 #qos-cn .qos-sw {
@@ -4744,42 +6072,94 @@ JSEOF
 	font-size: 90%;
 }
 
-#qos-cn-map-box,
-#qos-dyn-box {
+/* Room for the Remove button at any width; the other columns share the rest. */
+#qos-dyn .qbox col:last-child {
+	width: 8.5em !important;
+}
+
+/* DNS Entries shows its top rows at their own height; Show all keeps the box at
+   one height and scrolls inside it, so the page does not grow with the list. */
+#qos-cn-map-box {
+	overflow: hidden;
+}
+
+#qos-cn .qos-map-all #qos-cn-map-box {
 	height: 24rem;
-	min-height: 6rem;
 	overflow-y: scroll;
-	resize: vertical;
+}
+
+#qos-cn .qos-cn-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--qos-gap);
+	padding: .4em .75em;
+	border-top: 1px solid var(--qos-ln);
+	background: var(--qos-hd);
+}
+
+/* The figures above the tables, then the boxes in pairs while they fit. */
+#qos-cn .qos-cn-tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(10em, 1fr));
+	gap: var(--qos-gap);
+	margin-bottom: var(--qos-gap);
+}
+
+#qos-cn .qos-cn-tile {
+	padding: var(--qos-pad);
+	border: 1px solid var(--qos-bd);
+	border-radius: var(--qos-r);
+}
+
+#qos-cn .qos-cn-tile span,
+#qos-lv .qos-lv-kpi span {
+	display: block;
+	font-size: .9em;
+	opacity: .75;
+}
+
+#qos-cn .qos-cn-tile strong {
+	display: block;
+	font-size: 1.6em;
+	font-weight: 600;
+	line-height: 1.35;
+	font-variant-numeric: tabular-nums;
+}
+
+#qos-cn .qos-cn-pair {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 34em), 1fr));
+	gap: 0 var(--qos-gap);
+}
+
+#qos-cn .qos-cn-pair > .cbi-section {
+	min-width: 0;
 }
 
 /* A handful of dynamic entries is usual, so the box fits its rows up to the same height. */
 #qos-dyn-box {
-	height: auto;
-	min-height: 0;
 	max-height: 24rem;
 	overflow-y: auto;
 }
 
-/* Quick settings: unboxed, like the Service table above it, with its rows laid
-   out as that table's: the same cell padding, a 33% label column in the theme's
-   normal weight and a line above every row. The control then its hint on one
-   line, so every hint starts in the same column. */
-/* Clear of the Service table above, which ends without a bar of its own. */
-#qos-qs-sect {
-	margin-top: 2em;
-}
+/* Quick settings: a line between the rows, the label column of the boxes above in the theme's
+   normal weight and each hint in one column at the end of its row. */
 
 /* Every row is as deep as one holding an input box, checkbox rows included, and
    the box fits its rows, with no blank space under the last one. */
 #qos-app .qs-box {
 	min-width: 0;
+	margin: 0;
 	padding: 0;
+	box-shadow: none;
 }
 
 /* The theme wraps .cbi-value; a row here never wraps on a wide screen, and the
    field takes what the label leaves (basis 0), not its content's width, so a
    long hint cannot push the field onto a line of its own. */
 #qos-qs-sect .cbi-value {
+	display: flex;
 	flex-wrap: nowrap;
 	justify-content: flex-start;
 	border-bottom: 0;
@@ -4795,7 +6175,8 @@ JSEOF
 }
 
 #qos-qs-sect .cbi-value label.cbi-value-title {
-	flex: 0 0 33%;
+	flex: 0 0 var(--qos-lab);
+	width: var(--qos-lab);
 	box-sizing: border-box;
 	padding: var(--qos-pad);
 	text-align: left;
@@ -4804,7 +6185,7 @@ JSEOF
 
 #qos-qs-sect .cbi-value-field {
 	display: grid;
-	grid-template-columns: minmax(0, 28em) minmax(0, 1fr);
+	grid-template-columns: 16em minmax(0, 1fr);
 	align-items: center;
 	gap: .3em 1.5em;
 	flex: 1 1 0;
@@ -4824,6 +6205,8 @@ JSEOF
 
 #qos-qs-sect .qs-panes > [data-tab] {
 	grid-area: 1 / 1;
+	margin: 0;
+	padding: 0;
 	height: auto;
 	max-height: none;
 	overflow: visible;
@@ -4835,11 +6218,14 @@ JSEOF
 
 #qos-qs-sect .cbi-value-description {
 	margin-top: 0;
+	padding-top: 0;
+	font-size: .9em;
 	line-height: 1.4;
+	opacity: .75;
 }
 
 #qos-qs-sect .qs-note {
-	grid-column: 1 / -1;
+	grid-column: 2;
 }
 
 #qos-qs-sect .cbi-value-field input[type=checkbox] {
@@ -4860,43 +6246,66 @@ JSEOF
 	box-sizing: border-box;
 }
 
-/* Sized by what goes in: a byte count gets a byte-sized box, CAKE options get the row. */
-#qos-qs-sect [data-q=ovh_bytes],
-#qos-qs-sect [data-q=overhead_mpu] {
-	width: 7em;
-}
-
-#qos-qs-sect [data-q=overhead_vlan],
-#qos-qs-sect [data-q=overhead_encap] {
-	width: 9em;
-}
-
-#qos-qs-sect [data-q=name],
-#qos-qs-sect [data-q=bw_up],
-#qos-qs-sect [data-q=bw_down] {
-	width: 14em;
-}
-
-#qos-qs-sect [data-q=mode],
-#qos-qs-sect [data-q=overhead] {
-	width: 18em;
-}
-
-#qos-qs-sect [data-q$=opts] {
+/* One width for every control, so the hints line up. CAKE options are long and get the row. */
+#qos-qs-sect .cbi-value-field input[type=text],
+#qos-qs-sect .cbi-value-field input[type=number],
+#qos-qs-sect .cbi-value-field select {
 	width: 100%;
+	min-width: 0;
+}
+
+#qos-qs-sect .qs-wide .cbi-value-field {
+	grid-template-columns: minmax(0, 1fr) 20em;
+}
+
+/* The themes stack or wrap table cells on a narrow screen; the counters are short
+   enough to stay a table. */
+@media (max-width: 767px) {
+	#qos-svc-sect .qos-cnt .table,
+	#qos-cn .table {
+		display: table;
+		width: 100%;
+	}
+
+	#qos-svc-sect .qos-cnt .cbi-section-table-row,
+	#qos-cn .table .tr {
+		display: table-row;
+	}
+
+	#qos-svc-sect .qos-cnt .table .td,
+	#qos-cn .table .th,
+	#qos-cn .table .td {
+		display: table-cell;
+		width: auto;
+	}
+
+	#qos-svc-sect .qos-cnt .table .td::before,
+	#qos-cn .table .td::before {
+		content: none;
+	}
 }
 
 /* Phones: label, then control, then hint, one under the other. */
 @media (max-width: 600px) {
+	#qos-ad-bk .qos-facts {
+		flex-wrap: wrap;
+	}
+
 	#qos-qs-sect .cbi-value {
 		display: block;
+	}
+
+	#qos-cfg-sect .table .td:nth-child(n+2),
+	#qos-ad .table .td:nth-child(n+2) {
+		text-align: left;
 	}
 
 	#qos-qs-sect .cbi-value label.cbi-value-title {
 		padding-bottom: 0;
 	}
 
-	#qos-qs-sect .cbi-value-field {
+	#qos-qs-sect .cbi-value-field,
+	#qos-qs-sect .qs-wide .cbi-value-field {
 		grid-template-columns: minmax(0, 1fr);
 	}
 
@@ -4904,18 +6313,79 @@ JSEOF
 		grid-column: 1;
 	}
 
-	/* Traffic by Class leaves its bars out and lets a codepoint, or a class name
-	   too long for the line, wrap, so the figures keep their width. */
-	#qos-cn .qos-bar {
+	/* The figures keep their width, so a column that has its place elsewhere goes. */
+	#qos-cn .table .qos-opt,
+	#qos-cn-map-sect col:nth-child(3),
+	#qos-cn-map-sect .table .th:nth-child(3),
+	#qos-cn-map-sect .table .td:nth-child(3) {
 		display: none;
 	}
 
-	#qos-cn .qos-cls .td:first-child {
+	/* A long heading takes two lines rather than the room of the names. */
+	#qos-cn .qos-tbl .th.qn {
 		white-space: normal;
 	}
 
-	#qos-cn .qos-cls .qos-nm {
-		overflow-wrap: anywhere;
+	#qos-cn-map-sect col:nth-child(1) {
+		width: 32% !important;
+	}
+
+	#qos-cn-map-sect col:nth-child(4) {
+		width: 50% !important;
+	}
+}
+
+/* Footstrap stacks label over value here, so the label takes the full width. */
+@container fs-content (max-width: 35rem) {
+	.qos-svc-tbl .td:first-child {
+		width: auto;
+	}
+}
+
+/* Footstrap stacks this table by the width of the page, not of the screen. */
+@container fs-content (max-width: 62rem) {
+	#qos-cfg-sect .table .td:nth-child(n+2),
+	#qos-ad .table .td:nth-child(n+2) {
+		text-align: left;
+	}
+}
+
+/* Footstrap turns these rows into flex boxes on a narrow screen but leaves the table a
+   table, so they would sit in its first column. Only footstrap sets data-layout. */
+@media (max-width: 767px) {
+	:root[data-layout] #qos-dyn .qbox .table {
+		display: block;
+	}
+}
+
+/* Material centres every cell of a section table with !important. */
+:root:has(link[href*="/luci-static/material"]) :is(#qos-svc-sect, #qos-cfg-sect, #qos-ad) .table .td:first-child {
+	text-align: left !important;
+}
+
+:root:has(link[href*="/luci-static/material"]) #qos-svc-sect .qos-cnt .table .td:nth-child(n+2) {
+	text-align: right !important;
+}
+
+/* Material leaves no space under its tab bar. */
+:root:has(link[href*="/luci-static/material"]) :is(#qos-ov, #qos-cf, #qos-ru, #qos-st, #qos-cn, #qos-lv, #qos-ad)[data-tab-active="true"] {
+	padding-top: var(--qos-gap) !important;
+}
+
+/* Material centres these cells with !important, away from their right-aligned headings. */
+@media (min-width: 1153px) {
+	:root:has(link[href*="/luci-static/material"]) #qos-cfg-sect .table .td:nth-child(n+3) {
+		text-align: right !important;
+	}
+}
+
+/* Material hides table titles below this width and never shows the cells' data-title
+   in their place, which left the Quick Add fields unnamed. */
+@media (max-width: 1152px) {
+	:root:has(link[href*="/luci-static/material"]) #qos-app .qa .td[data-title]::before {
+		content: attr(data-title);
+		font-size: .85em;
+		font-weight: 600;
 	}
 }
 CSSEOF
@@ -4933,38 +6403,52 @@ install_status() {
 'require rpc';
 'require uci';
 
-// Status > Overview card: the Service rows of the app's Overview tab, with the
-// shaped rates. Three ubus calls a tick and the qosify config, which uci.load()
-// reads once per page, so nothing forks. index.js stops drawing a card whose
-// load() rejects, so each call settles to null, shown as unknown.
+// Status > Overview card: the Overview tab's boxes, rows and pills, three side by
+// side: Service, Rules (without the map entries, which need get_stats) and wan. Calls a
+// tick: service list, rc list, qosify status and the rules file list, plus the
+// qosify config, which uci.load() reads once per page, so nothing forks. index.js
+// stops drawing a card whose load() rejects, so each call settles to null, shown
+// as unknown. The file list is in the app's ACL only, so without it those rows
+// read a dash.
 var callServiceList=rpc.declare({object:'service',method:'list',params:['name'],expect:{'':{}},reject:true});
 // skip_running_check keeps rc.list from forking `qosify running`.
 var callRcList=rpc.declare({object:'rc',method:'list',params:['name','skip_running_check'],expect:{'':{}},reject:true});
 var callQosifyStatus=rpc.declare({object:'qosify',method:'status',expect:{'':{}},reject:true});
+var callFilesList=rpc.declare({object:'qosify.files',method:'list',expect:{'':{}},reject:true});
 // Bootstrap and OpenWrt 2020 have no .label.danger; the app's own rule from
 // qosify.css. Footstrap drops the row lines of a two-cell table on this page:
 // a rule outside its layers draws them, and :where() keeps it under any theme's
-// .table .td, so bootstrap and its phone layout keep their own lines.
+// .table .td, so bootstrap and its phone layout keep their own lines. It starts at
+// .qos-ov, or footstrap takes it for a theme rule and layers it. Its phone layout
+// (container fs-content) stacks the two cells, so the value takes no line there.
 var STYLE='.qos-ov .label.danger{background-color:var(--error-color-high,#e8210d);color:var(--on-error-color,#fff)}'+
-	':where(.qos-ov .tr+.tr)>.td{border-top:1px solid var(--border-color-medium,rgba(128,128,128,.35))}';
+	'.qos-ov :where(.tr+.tr>.td){border-top:1px solid var(--border-color-medium,rgba(128,128,128,.35))}'+
+	'.qos-ov .qos-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:.75em}'+
+	'.qos-ov .qos-cap{font-weight:600;line-height:1.6;margin:0;padding:.45em 10px;background:var(--background-color-low,rgba(128,128,128,.06));border-bottom:1px solid var(--border-color-low,rgba(128,128,128,.2))}'+
+	'.qos-ov .qos-cap+.table .tr:first-child>.td{border-top:0}'+
+	'.qos-ov .qos-box{border:1px solid var(--border-color-medium,rgba(128,128,128,.35));border-radius:4px;overflow:hidden}'+
+	'.qos-ov .td .label{margin:0}.qos-ov .qos-box .table{margin:0}.qos-ov .qos-box .td{padding-inline:10px}.qos-ov .qos-box .td:first-child{width:9em}'+
+	'@container fs-content (max-width:35rem){.qos-ov :where(.tr+.tr)>.td+.td{border-top:0}.qos-ov .qos-box .td:first-child{width:auto}}';
 
 function nul(){return null;}
 function tx(v){return typeof v==='string'?[v]:v;}
 function badge(kind,t){return E('span',{'class':'label '+kind},tx(t));}
 function unk(){return badge('warning',_('Unknown'));}
 function kvRow(k,v){return E('tr',{'class':'tr'},[E('td',{'class':'td left','width':'33%'},tx(k)),E('td',{'class':'td left'},tx(v))]);}
+function box(title,rows){return E('div',{'class':'qos-box'},[E('p',{'class':'qos-cap'},tx(title)),E('table',{'class':'table'},rows)]);}
 function isRunning(r){try{var i=r.qosify.instances;for(var k in i)if(i[k].running)return true;}catch(e){}return false;}
 function runPid(r){try{var i=r.qosify.instances;for(var k in i)if(i[k].running&&i[k].pid)return i[k].pid;}catch(e){}return 0;}
 // The status keys are option name; qosify.init sends no disabled section
 // (config_get_bool) and falls back to bandwidth for an unset direction. A
-// shaped direction without one runs CAKE unlimited.
+// shaped direction without one runs CAKE unlimited; with no section the rate is
+// not known, so only yes is shown.
 function ifSect(type,name){
-	return uci.sections('qosify',type).filter(function(s){return s.name===name&&!/^(1|on|true|yes|enabled)$/.test(s.disabled);})[0]||null;
+	return uci.sections('qosify',type).filter(function(s){return s.name===name&&!/^(1|on|true|yes|enabled)$/.test(s.disabled);}).pop()||null;
 }
-function rate(s,on,k){return !on?_('no'):!s?_('yes'):s['bandwidth_'+k]||s.bandwidth||_('unlimited');}
+function dir(s,on,k){return !on?_('no'):!s?_('yes'):_('yes')+' - '+(s['bandwidth_'+k]||s.bandwidth||_('unlimited'));}
 
 return baseclass.extend({
-	title:_('qosify'),
+	title:_('QoSify'),
 
 	load:function(){
 		var self=this;
@@ -4972,7 +6456,8 @@ return baseclass.extend({
 			callServiceList('qosify').catch(nul),
 			callRcList('qosify',true).catch(nul),
 			callQosifyStatus().catch(nul),
-			uci.load('qosify').catch(nul)
+			uci.load('qosify').catch(nul),
+			callFilesList().catch(nul)
 		]).then(function(d){return self.uptime(d[0]).then(function(u){d.push(u);return d;});});
 	},
 
@@ -4991,25 +6476,50 @@ return baseclass.extend({
 		}).catch(nul);
 	},
 
-	// The Overview tab's rows and wording, each interface with its rates in place
-	// of yes. The qosify object goes with the daemon, so an unanswered status
-	// call only reads unknown while it runs.
+	// The Overview tab's boxes and wording. Without a wan interface every interface
+	// and device gets a box. The qosify object goes with the daemon, so an
+	// unanswered status call only reads unknown while it runs.
 	render:function(d){
-		var run=d[0]!==null?isRunning(d[0]):null,rc=d[1]&&d[1].qosify,st=d[2]||(run===false?{}:null),n=0,ifs=[];
+		// index.js hides a card that renders null: here with no call answered (no ACL)
+		// or no qosify init script, as the app's menu entry is hidden then. It leaves a
+		// card already drawn as it stands, so from then on the rows say what is missing.
+		if(!this._on&&(d[1]!==null?!d[1].qosify:d[0]===null&&d[2]===null&&d[3]===null))return null;
+		this._on=true;
+		var run=d[0]!==null?isRunning(d[0]):null,rc=d[1]&&d[1].qosify,st=d[2]||(run===false?{}:null),n=0,all=[],wan=[],
+			files=d[4]&&d[4].files,
+			nl=files&&!files.some(function(f){return f.loaded==null;})?files.filter(function(f){return f.loaded;}):null;
 		if(st)['interfaces','devices'].forEach(function(g){
 			for(var k in st[g]){
 				var e=st[g][k]||{},s=d[3]!==null?ifSect(g==='devices'?'device':'interface',k):null;
 				if(e.active)n++;
-				ifs.push(kvRow((g==='devices'?_('device %s'):_('interface %s')).format(k),[badge(e.active?'success':'danger',e.active?_('active'):_('inactive')),' ',
-					_('device: %s, ingress: %s, egress: %s').format(e.ifname||'-',rate(s,e.ingress,'down'),rate(s,e.egress,'up'))]));
+				var item={g:g,k:k,e:e,s:s};
+				all.push(item);
+				if(g==='interfaces'&&k==='wan')wan.push(item);
 			}
 		});
-		return E([E('style',{},[STYLE]),E('table',{'class':'table qos-ov'},[
-			kvRow(_('Status'),run==null?unk():run&&!st?badge('warning',_('Running — Shaping Unknown')):run&&n?badge('success',_('Running & Shaping')):
-				run?badge('warning',_('Running — Not Shaping')):badge('danger',_('Not Running'))),
-			kvRow(_('Uptime'),d[4]!=null?'%t'.format(Math.floor(d[4])):'-'),
-			kvRow(_('Autostart'),d[1]===null?unk():rc&&rc.enabled?badge('success',_('Enabled')):badge('danger',_('Disabled')))
-		].concat(ifs))]);
+		return E([E('style',{},[STYLE]),E('div',{'class':'qos-ov'},[
+			E('div',{'class':'qos-three'},[
+				box(_('Service'),[
+					kvRow(_('Status'),run==null?unk():run&&!st?badge('warning',_('Running — Shaping Unknown')):run&&n?badge('success',_('Running & Shaping')):
+						run?badge('warning',_('Running — Not Shaping')):badge('danger',_('Not Running'))),
+					kvRow(_('Uptime'),d[5]!=null?'%t'.format(Math.floor(d[5])):'-'),
+					kvRow(_('Autostart'),d[1]===null?unk():rc&&rc.enabled?badge('success',_('Enabled')):badge('danger',_('Disabled'))),
+					kvRow(_('Init script'),d[1]===null?unk():badge(rc?'success':'danger',rc?_('Available'):_('Missing')))
+				]),
+				box(_('Rules'),[
+					kvRow(_('Active rule set'),nl?(nl.length?nl.map(function(f,i){return [i?', ':'',E('code',{},[f.name])];}).reduce(function(m,x){return m.concat(x);},[]):E('em',{},d[4].other?_('files outside /etc/qosify'):_('none'))):'-'),
+					kvRow(_('Rules files'),nl?badge(nl.length&&nl.length===files.length?'success':'warning',_('%d of %d loaded').format(nl.length,files.length)):'-'),
+					kvRow(_('Shaping'),st?(n?N_(n,'%d interface','%d interfaces').format(n):E('em',{},_('none'))):unk())
+				])
+			].concat((wan.length?wan:all).map(function(i){
+				return box((i.g==='devices'?_('Device %s'):_('Interface %s')).format(i.k),[
+					kvRow(_('State'),badge(i.e.active?'success':'danger',i.e.active?_('active'):_('inactive'))),
+					kvRow(_('Device'),E('code',{},[i.e.ifname||'-'])),
+					kvRow(_('Ingress'),dir(i.s,i.e.ingress,'down')),
+					kvRow(_('Egress'),dir(i.s,i.e.egress,'up'))
+				]);
+			})))
+		])]);
 	}
 });
 JSEOF
@@ -5041,7 +6551,13 @@ save_installer() {
 	SRC=$(readlink -f "$0" 2>/dev/null)
 	[ -n "$SRC" ] && [ -f "$SRC" ] || return 0
 	[ "$SRC" = "/root/qosify-luci.sh" ] && return 0
-	cp "$SRC" /root/qosify-luci.sh 2>/dev/null
+	# Piped into sh, $0 is not this script.
+	grep -q '^VERSION="' "$SRC" || return 0
+	cp "$SRC" /root/qosify-luci.sh 2>/dev/null || {
+		rm -f /root/qosify-luci.sh
+		echo "[!] No space to keep a copy of the installer in /root"
+		return 0
+	}
 	chmod +x /root/qosify-luci.sh 2>/dev/null
 }
 
@@ -5059,6 +6575,7 @@ install_files() {
 	install_status
 	install_keepd
 	save_installer
+	new_resource_version
 	logger -t qosify-luci "LuCI app files installed v$VERSION"
 	echo "[OK] qosify LuCI app files written"
 }
@@ -5068,7 +6585,7 @@ install_all() {
 	not_pkg
 	clean_legacy
 	install_deps
-	official_note
+	official_note "sh /root/qosify-luci.sh migrate"
 	install_templates
 	install_defaults
 	install_menu
@@ -5079,11 +6596,11 @@ install_all() {
 	install_status
 	install_keepd
 	save_installer
-	qosify_apply
+	/etc/init.d/qosify enabled && qosify_apply
 	restart_luci_services
 	logger -t qosify-luci "LuCI app installed v$VERSION"
 	echo "[OK] qosify LuCI app installed"
-	echo "[*] Refresh your browser (Ctrl+F5) to load the new menu."
+	echo "[*] Reload LuCI. If Network > QoSify is not in the menu, open LuCI in a new tab or log in again."
 }
 
 uninstall_all() {
@@ -5093,10 +6610,21 @@ uninstall_all() {
 	/etc/init.d/qosify disable 2>/dev/null
 	# A stop leaves clsact and ifb-dns behind; wait for qosify to exit, then sweep.
 	[ -x "$TPL_DIR/cleanup" ] && "$TPL_DIR/cleanup" wait
-	if command -v apk >/dev/null 2>&1; then apk del qosify 2>/dev/null
-	elif command -v opkg >/dev/null 2>&1; then opkg remove qosify 2>/dev/null; fi
+	if command -v apk >/dev/null 2>&1; then apk del qosify
+	elif command -v opkg >/dev/null 2>&1; then opkg remove qosify; fi
+	if command -v qosify >/dev/null 2>&1; then
+		echo "[ERROR] the qosify package was not removed, so the app and its configs were kept; run uninstall again"
+		echo "[*] qosify is stopped and its autostart is off. To keep it: /etc/init.d/qosify enable && /etc/init.d/qosify start"
+		exit 1
+	fi
 	rm -f "$UCI_CONFIG" "$DEFAULTS_FILE"
 	rmdir "$CONFIG_DIR" 2>/dev/null
+	[ ! -d "$CONFIG_DIR" ] || echo "[*] Your other rules files are still in $CONFIG_DIR"
+	[ ! -f "$APK_FEEDS" ] || sed -i "\#$FEED_URL/#d" "$APK_FEEDS"
+	[ ! -f "$OPKG_FEEDS" ] || sed -i "\#$FEED_URL/#d" "$OPKG_FEEDS"
+	[ ! -f /etc/sysupgrade.conf ] || sed -i '\#^/etc/apk/keys/qosify-feed-apk.pem$#d' /etc/sysupgrade.conf
+	# opkg-key names a key after its fingerprint.
+	rm -f /etc/apk/keys/qosify-feed-apk.pem /etc/opkg/keys/2cb477ff2de83b1e
 	rm -rf "$VIEW_DIR" "$TPL_DIR"
 	rm -f "$STATUS_DIR/75_qosify.js"
 	rm -f "$MENU_DIR/luci-app-qosify.json"
@@ -5107,7 +6635,7 @@ uninstall_all() {
 	restart_luci_services
 	logger -t qosify-luci "LuCI app and qosify fully removed"
 	echo "[OK] qosify fully uninstalled"
-	echo "[*] Go to the LuCI main page and refresh (Ctrl+F5) — the old /qosify URL no longer exists."
+	echo "[*] Go to the LuCI main page; the old /qosify URL no longer exists. An open tab keeps the menu entry until you open a new tab or log in again."
 }
 
 migrate_pkg() {
@@ -5115,7 +6643,23 @@ migrate_pkg() {
 	# Run again after a migration, the removal below would delete the package's
 	# own files and the add would find nothing to do.
 	if pkg_installed; then
-		echo "[OK] luci-app-qosify is already installed as a package; nothing to migrate"
+		if ! grep -q "^$VIEW_DIR/" /lib/upgrade/keep.d/luci-app-qosify 2>/dev/null; then
+			echo "[OK] luci-app-qosify is already installed as a package; nothing to migrate"
+			return 0
+		fi
+		# `apk add` over a script install leaves the script's keep list, and every
+		# sysupgrade then puts the old app files back.
+		rm -f /lib/upgrade/keep.d/luci-app-qosify
+		if command -v apk >/dev/null 2>&1; then
+			apk update >/dev/null 2>&1
+			apk fix luci-app-qosify
+		else
+			opkg update >/dev/null 2>&1
+			opkg install --force-reinstall luci-app-qosify
+		fi
+		[ -f /lib/upgrade/keep.d/luci-app-qosify ] || keep_path "$CONFIG_DIR"
+		restart_luci_services
+		echo "[OK] sysupgrade no longer restores the script install's app files"
 		return 0
 	fi
 	echo "[*] Removing script-installed app files (configs preserved)..."
@@ -5138,6 +6682,8 @@ migrate_pkg() {
 		return 1
 	fi
 	if [ -f "$VIEW_DIR/main.js" ] && [ -f "$VIEW_DIR/qosify.css" ]; then
+		# A package without its own keep list would lose the extra rules files.
+		[ -f /lib/upgrade/keep.d/luci-app-qosify ] || keep_path "$CONFIG_DIR"
 		restart_luci_services
 		logger -t qosify-luci "migrated to luci-app-qosify package"
 		echo "[OK] Migrated — the package owns the app files now"
@@ -5150,10 +6696,10 @@ migrate_pkg() {
 		fi
 		install_files
 		restart_luci_services
-		echo "[*] Refresh your browser (Ctrl+F5)."
+		echo "[*] Reload the page in your browser."
 		return 1
 	fi
-	echo "[*] Refresh your browser (Ctrl+F5)."
+	echo "[*] Reload the page in your browser."
 }
 
 FEED_URL="https://choppyc79.github.io/luci-app-qosify"
@@ -5170,13 +6716,14 @@ apk_pkg() {
 	fi
 }
 
-# The next releases ship luci-app-qosify in the official feed. Only a note,
-# so the installer and the early-access feed keep working as before.
+# The next releases ship luci-app-qosify in the official feed. Only a note with
+# the command $1, so the installer and the early-access feed keep working as
+# before.
 official_note() {
 	command -v apk >/dev/null 2>&1 || return 0
 	apk policy luci-app-qosify 2>/dev/null | grep -E '^    https?://' |
 		grep -vq "$FEED_URL/" || return 0
-	echo "[*] Your release's own feed has luci-app-qosify. To use it instead, run: apk add luci-app-qosify"
+	echo "[*] Your release's own feed has luci-app-qosify. To use it instead, run: $1"
 }
 
 fetch() {
@@ -5187,12 +6734,23 @@ fetch() {
 	fi
 }
 
+# A last line without a newline would run into the line added after it.
+add_line() {
+	[ -z "$(tail -c 1 "$1" 2>/dev/null)" ] || echo >> "$1"
+	echo "$2" >> "$1"
+}
+
+# sysupgrade.conf is the user's own keep list; no package writes to it.
+keep_path() {
+	grep -qxF "$1" /etc/sysupgrade.conf 2>/dev/null || add_line /etc/sysupgrade.conf "$1"
+}
+
 # Keep one line for this feed, so a second run or a switch never leaves both
 # feeds listed (the package manager would then pick the higher version).
 set_feed_line() {
 	[ -f "$1" ] || : > "$1"
 	sed -i "\#$FEED_URL/#d" "$1"
-	echo "$2" >> "$1"
+	add_line "$1" "$2"
 }
 
 feed_switch() {
@@ -5202,11 +6760,18 @@ feed_switch() {
 	esac
 	echo "===== qosify LuCI feed: $1 ====="
 	if command -v apk >/dev/null 2>&1; then
+		# Fetched every time, so a changed key is replaced; if that fails, the old
+		# one stays.
 		key=/etc/apk/keys/qosify-feed-apk.pem
-		if [ ! -s "$key" ]; then
-			fetch "$FEED_URL/keys/qosify-feed-apk.pem" "$key" || {
-				rm -f "$key"; echo "[ERROR] Could not download the feed key"; exit 1; }
+		tmp=$(mktemp) || exit 1
+		if fetch "$FEED_URL/keys/qosify-feed-apk.pem" "$tmp" && grep -q 'BEGIN PUBLIC KEY' "$tmp"; then
+			cat "$tmp" > "$key"
 		fi
+		rm -f "$tmp"
+		[ -s "$key" ] || { rm -f "$key"; echo "[ERROR] Could not download the feed key"; exit 1; }
+		# sysupgrade keeps customfeeds.list but not the key, and apk upgrade stops
+		# on a feed it cannot verify.
+		keep_path "$key"
 		set_feed_line "$APK_FEEDS" "@qosify $FEED_URL/$1/apk/packages.adb"
 	elif command -v opkg >/dev/null 2>&1; then
 		key=$(mktemp) || exit 1
@@ -5226,7 +6791,7 @@ feed_switch() {
 	echo "[*] Installing luci-app-qosify from the $1 feed..."
 	if command -v apk >/dev/null 2>&1; then
 		apk update >/dev/null 2>&1
-		official_note
+		official_note "apk add luci-app-qosify"
 		apk add -u "$(apk_pkg)" || exit 1
 	else
 		opkg update >/dev/null 2>&1
@@ -5234,7 +6799,7 @@ feed_switch() {
 	fi
 	restart_luci_services
 	echo "[*] A newer build you already have stays until this feed reaches its version."
-	echo "[*] Refresh your browser (Ctrl+F5)."
+	echo "[*] Reload LuCI. If Network > QoSify is not in the menu, open LuCI in a new tab or log in again."
 }
 
 case "$1" in

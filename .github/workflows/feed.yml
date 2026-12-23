@@ -44,8 +44,8 @@ jobs:
         run: |
           mkdir -p luci-app-qosify
           cp qosify-luci.sh LICENSE luci-app-qosify/
-          # The Makefile reads the version from $(CURDIR), which is the SDK root
-          # while it indexes packages, so write the version in literally.
+          # Write the version in literally, so an unreadable VERSION= stops the
+          # build here instead of giving the package an empty version.
           v=$(sed -n 's/^VERSION="\(.*\)"/\1/p' qosify-luci.sh)
           [ -n "$v" ] || { echo "VERSION not found"; exit 1; }
           # DEPENDS would make the SDK build qosify and its kernel modules from

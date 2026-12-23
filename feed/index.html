@@ -26,10 +26,11 @@ Run the commands on the router over SSH.</p>
 
 <h2>OpenWrt 25.12 and snapshots (apk)</h2>
 
-<p>The official feed carries a <code>luci-app-qosify</code> with a higher version number, so this
-feed is added with the <code>@qosify</code> tag and the package is installed from that tag.</p>
+<p>The official snapshot feed carries a <code>luci-app-qosify</code> with a higher version number, so
+this feed is added with the <code>@qosify</code> tag and the package is installed from that tag.</p>
 
 <pre>wget -O /etc/apk/keys/qosify-feed-apk.pem https://choppyc79.github.io/luci-app-qosify/keys/qosify-feed-apk.pem
+echo /etc/apk/keys/qosify-feed-apk.pem &gt;&gt; /etc/sysupgrade.conf
 echo "@qosify https://choppyc79.github.io/luci-app-qosify/stable/apk/packages.adb" &gt;&gt; /etc/apk/repositories.d/customfeeds.list
 apk update &amp;&amp; apk add luci-app-qosify@qosify</pre>
 

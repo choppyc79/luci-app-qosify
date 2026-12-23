@@ -3,6 +3,203 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.3.0 — 2026-12-23
+
+Major release. It brings everything since 3.2.38 together; the entries for 3.2.39 to 3.2.58 below have the details.
+The app itself is the same as 3.2.58.
+
+- **New look**: Every section on every tab is the same framed box, and the card on Status → Overview matches.
+- **Live**: A new tab with graphs of throughput, queue delay, drops and packets per class, and the share of each tin.
+- **Counters**: Plain tables for tins, classes, codepoints and DNS entries.
+- **Config** and **Rules**: More checks before a save, a broken config can be repaired from the app, and Revert
+  replaces Clear.
+- **Security**: Stricter checks on imported configs, and file, interface and device names are always shown as text.
+- **Package** and **Installer**: Rules files are kept over a sysupgrade, and removing the package no longer waits
+  30 seconds.
+
+## v3.2.58 — 2026-12-22
+
+- **Counters**: Reset counters is at the bottom right, in line with the buttons on Config and Rules.
+
+## v3.2.57 — 2026-12-22
+
+- **Material**: In dark mode the Live readout, and the heading and total rows that stay in view over a long list on Live
+  and Counters, can be read again. They were white on white.
+- **Live**: A missed reply from the router no longer clears the graphs, and a warning says when rpcd does not answer.
+- **Live**: A reading that is missing, or a counter that was reset, is a gap in the line and a dash, not a drop to zero.
+- **Live**: With interfaces on two CAKE modes, Queue delay and drops shows the full tin names.
+- **Counters**: Show all under DNS Entries keeps the keyboard focus, and its row lines up with the table.
+
+## v3.2.56 — 2026-12-22
+
+- The Network menu entry, the page heading and the Status → Overview card now read QoSify, as qosify's own README
+  spells it. Package, file, command and service names are unchanged.
+
+## v3.2.55 — 2026-12-22
+
+- **Live**: Queue delay and the class shares show as soon as the tab opens, and the graphs about two seconds later.
+- **Live**: The graphs are kept while the page is open, so they are still there when you come back from another tab.
+- **Live**: Boxes keep their normal size while they wait for data, with the message in the middle.
+
+## v3.2.54 — 2026-12-22
+
+- **Live**: Packets per class no longer shows its key above the graph. Hover over the graph, or tap it on a phone, for
+  the class names and their rates. The readout stays inside its box and on a phone it stays up until the next tap.
+
+## v3.2.53 — 2026-12-22
+
+- **Live**: Share by tin and class is one list, with a shaded row per tin and bars for its classes, like the old
+  Counters graph. Tins without class traffic are left out, and a long list scrolls in its box.
+- **Live**: Queue delay and drops are in one box, with a smaller Packets per class graph beside it.
+
+## v3.2.52 — 2026-12-22
+
+- **Rules**: The rules file select and the tick box are in the Rules editor title bar. The tick box now reads Make
+  active on save.
+
+## v3.2.51 — 2026-12-22
+
+- **Live**: Share by tin and class has a block per tin in a fixed place, with its three busiest classes. The rest open
+  with +N more, so eight tins with many classes fit.
+- **Counters**: The Measure select is gone, as the tables show packets and bytes. The share headings say what they go
+  by: bytes, or packets where qosify counts no bytes.
+- **Status**: The output no longer flashes on each refresh, and a text selection stays.
+
+## v3.2.50 — 2026-12-22
+
+- **Live**: A new Share by tin and class box shows each class's part of the packets as a bar under its tin. Classes
+  appear with their first packet, so it grows with use.
+- **Live**: Throughput by tin has the full width of the page, with the traffic donut, queue delay and drops under it.
+
+## v3.2.49 — 2026-12-22
+
+- **Layout**: Every section on every tab is the same box, with its title in a shaded bar and its buttons in a footer.
+  Rows, labels, table headings, hints and pills have one size and spacing. The Status page card matches.
+- **Counters**: Download and Upload are two boxes side by side with a total each, then classes beside codepoints. A
+  list of more than ten rows, as with many classes, scrolls in its box and keeps its headings and total in view.
+- **Counters**: On 24.10 and 25.12, where qosify counts no bytes, the figures on top show the downloaded and uploaded
+  totals from CAKE. Measure and Reset counters are at the top.
+- **Overview**: The quick settings hints sit at the end of each row, and only the CAKE options on More get a wide box.
+  The Counters box has no heading row, and a small share is no longer shown as 0%.
+- **Config** and **Rules**: Revert replaces Clear. It drops your edits and loads the saved file again. An empty config
+  is no longer saved, as it stopped qosify, and a rules file without any rules asks first.
+- **Live**: The current figures are beside the names in the title instead of at the ends of the lines.
+- **Status**: Only the `qosify-status` output, fitted to its box.
+- **Advanced**: Shorter notes and more room, with Maintenance and Defaults side by side.
+- **Material**: Tables line up with their headings, and there is space under the tab bar.
+
+## v3.2.48 — 2026-12-22
+
+- **Counters**: Plain tables in boxes, without donuts and bars, under a strip with the total traffic, packets, DNS
+  cache hit rate and map entries. Tins sit beside classes and now show CAKE's average delay. On a phone they stay tables.
+- **Counters**: DNS Entries is at the bottom and shows the top 5. Show all opens the full list in a box that scrolls.
+- **Live**: New look with a large throughput graph per tin, a donut of the traffic per tin, queue delay, drops, DNS
+  cache hit rate and packets per class, for download or upload over 1, 5 or 10 minutes. It pauses in the background.
+
+## v3.2.47 — 2026-12-22
+
+- **Overview**: Every box has its title in a shaded bar inside the frame. Quick settings and its Save & Apply are one
+  box, and the service buttons close the Files box. Rules files is a pill, amber when some files are not loaded.
+- **Status page**: The qosify card has the same boxes, rows and pills as the Overview tab. The Open qosify link and the
+  Service row that repeated Status are gone.
+- **Layout**: Upload and Delete on Advanced stay in reach on a tablet, and Remove in Dynamic Entries is no longer cut
+  off. Stacked labels, the Files columns and the syntax help line up in Footstrap and Material.
+
+## v3.2.46 — 2026-12-22
+
+- **Live**: A new tab after Counters draws, while it is open, the upload and download rate per CAKE tin, the
+  packets per second per class and the drops per tin, with a 1, 5 or 15 minute window, Pause and a readout under
+  the pointer. Nothing is stored; the graphs start empty each time the tab opens.
+- **Overview**: Service, Rules, the interface, Counters and the quick settings are each in a framed box, like the
+  Files table, with Save & Apply as the box's footer.
+
+## v3.2.45 — 2026-12-22
+
+- **Security**: The config check knows uci's short keywords (`o`, `l`, `c`), refuses a name shared by two section
+  types or text after a `;`, and is not misled by a later empty value, so an imported config can no longer slip a
+  shell command past it to qosify on 24.10 and 25.12.
+- **Security**: A rules file's name is always shown as text, and the plugin refuses a name with a line break in it.
+- **Security**: An interface or device name with markup in it is shown as text in the boxes on Overview and the
+  Status page. Since 3.2.41 it could run as script when an imported config held one.
+- **Security**: README and the ACL text say that write access to this app is close to root access on 24.10 and
+  25.12. The ACL allows only the six init script actions the app uses.
+- **Config**: A broken or missing `/etc/config/qosify` can be repaired from the app again: the file is written
+  before pending uci changes are dropped. A config uci cannot read is refused before it is saved and is no longer
+  shown as Valid. Quick Add refuses a name another section type already uses.
+- **Config**: New warnings for timeouts that can freeze qosify, for numbers it cuts short, for overhead values `tc`
+  refuses and for settings that mark nothing. Mode `diffserv` and timeout `-1` are no longer called wrong.
+- **Quick settings**: They save to the section the form shows, ask first when the file changed on disk, keep the
+  comments on the lines they write and no longer go blank when a call fails during a refresh.
+- **Rules**: A warning names `dns:` patterns with capital letters, which qosify drops on every second reload, and
+  rules with odd space characters. Quick Add writes such patterns in lower case. One failed poll no longer moves the
+  editor to another file.
+- **Rules**: Files up to 47 KB can be saved, uploaded and restored; larger ones get a clear message. Before, a save
+  failed from about 24 KB. A very large file no longer makes rpcd exit.
+- **Advanced**: A new rules file that the shipped `/etc/qosify/*.conf` loads is reported as active and qosify is
+  reloaded. Make active works while several files are loaded and refreshes the Config editor. Every action reads the
+  current file list first and says what was written when only the reload failed. Make active, Upload new rules file
+  and Delete no longer start a stopped qosify. Restore skips files it does not take instead of refusing the ZIP.
+- **Counters**: Port ranges over 7000 ports no longer drop qosify off ubus. Default TCP and UDP traffic is shown in
+  the tin it really uses, and multiqueue CAKE says why it has no tins.
+- **Service**: Stop also cleans a device the WAN has moved away from, which could break the router's DNS, and waits
+  long enough for a qosify that hangs. An action no longer closes LuCI's login prompt.
+- **Status page**: The card is not shown to a user without this app's permission or when qosify is not installed. It
+  says so when only rules files outside `/etc/qosify` are loaded. With two sections of the same name, it and
+  Overview show the rate of the one qosify uses.
+- **Overview, Advanced**: The config reads Unknown instead of Missing when the file list gets no answer.
+- **Themes**: Counters and Dynamic Entries are readable on a phone in Footstrap, Quick Add has labels in Material
+  at every width, and the editors leave room for their buttons in Material and Footstrap's sidebar layout.
+- **Package**: Removing the package no longer waits 30 seconds and its cleanup runs. Rules files are kept over a
+  sysupgrade. A direct SDK build gets the right version.
+- **Installer**: The browser loads the new page after an update on 24.10. `install` leaves a disabled qosify
+  disabled, `feed` replaces an old key and keeps it over a sysupgrade, `uninstall` stops when qosify could not be
+  removed and says what is left, and `migrate` repairs a package installed over a script install.
+
+## v3.2.44 — 2026-12-22
+
+- **Overview**: The boxes are a 2 x 2 grid, Service and Rules on top, the interface and a new **Counters**
+  box underneath. Counters lists the busiest classes by packets with their share, and the DNS cache hits and
+  misses, as far as the running qosify reports them. Rules gains the loaded files and the map entries.
+- **Status page**: The qosify card shows Service, Rules and the wan interface as three boxes, and the active
+  pill no longer stretches across its box.
+- Ingress and egress show only **yes** when the interface has no config section to read a rate from.
+
+## v3.2.43 — 2026-12-22
+
+- **Config**: Clear sits next to Save & Apply, as on the Rules tab.
+
+## v3.2.42 — 2026-12-22
+
+- **Status page**: The active pill in the qosify card's interface box keeps its normal size instead of
+  stretching across the box.
+
+## v3.2.41 — 2026-12-22
+
+- **Overview**: The Service table is now two boxes side by side, **Service** (status, uptime, autostart) and
+  **Rules** (active rule set, shaping, init script), with each interface in its own box below them. The
+  interface box spreads state, device, ingress and egress across the width, and ingress and egress show the
+  set speed, for example `yes - 850mbit`. In the quick settings each hint sits under its field, and
+  **Save & Apply** is a slim footer in the same place on every tab. The Files table has fixed columns, with
+  the figures and dates right-aligned.
+- **Status page**: The qosify card uses the same boxes, with a status pill and an **Open qosify** link, the
+  loaded rules files, and the wan interface with its rates. Without a wan interface it lists every interface.
+
+## v3.2.40 — 2026-12-22
+
+- **Advanced**: The files table no longer draws its own border inside the section box, so there is one frame
+  instead of two. The button bars and the file row buttons wrap on a phone instead of running off the card.
+
+## v3.2.39 — 2026-12-22
+
+- **Overview**: Only Save & Apply is a solid button now; Restart is neutral. The autostart button is named
+  for its action, **Disable autostart** or **Enable autostart**. The quick settings tab **Advanced** is
+  now **More**, the **QoS Enabled** hint is reworded, the Service table's label column is narrower, and
+  the Init script row reads Available instead of showing the file path.
+- **Advanced**: **Download all configs (.zip)** is a neutral button. Each file row's Download, Upload,
+  Delete and Make active buttons say which file they act on, and the Active button stays readable.
+  Maintenance and Defaults are one sentence with their button instead of a table.
+- **Rules**: **Clear** is a plain button, no longer red.
+
 ## v3.2.38 — 2026-12-20
 
 - **Installer**: On apk, `install` and `feed` print a note when the release's own feed carries

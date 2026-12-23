@@ -1,7 +1,8 @@
+# Before any include: after one, the last MAKEFILE_LIST entry is not this file.
+THIS_DIR:=$(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-qosify
-THIS_DIR:=$(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 PKG_VERSION:=$(shell sed -n 's/^VERSION="\(.*\)"/\1/p' $(THIS_DIR)qosify-luci.sh)
 PKG_RELEASE:=1
 
@@ -54,11 +55,14 @@ define Build/Compile
 		install_status >/dev/null )
 endef
 
+# The keep.d file is for the user's rules files: qosify's own conffiles only
+# cover 00-defaults.conf.
 define Package/luci-app-qosify/install
 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d $(1)/usr/share/rpcd/acl.d \
 		$(1)/usr/share/rpcd/ucode \
 		$(1)/usr/share/qosify-luci $(1)/www/luci-static/resources/view/qosify \
-		$(1)/www/luci-static/resources/view/status/include
+		$(1)/www/luci-static/resources/view/status/include \
+		$(1)/lib/upgrade/keep.d
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/luci/menu.d/luci-app-qosify.json $(1)/usr/share/luci/menu.d/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/rpcd/acl.d/luci-app-qosify.json $(1)/usr/share/rpcd/acl.d/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/usr/share/rpcd/ucode/qosify-files $(1)/usr/share/rpcd/ucode/
@@ -69,6 +73,7 @@ define Package/luci-app-qosify/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/www/luci-static/resources/view/qosify/zip.js $(1)/www/luci-static/resources/view/qosify/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/www/luci-static/resources/view/qosify/qosify.css $(1)/www/luci-static/resources/view/qosify/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/root/www/luci-static/resources/view/status/include/75_qosify.js $(1)/www/luci-static/resources/view/status/include/
+	echo /etc/qosify > $(1)/lib/upgrade/keep.d/luci-app-qosify
 endef
 
 define Package/luci-app-qosify/postinst
@@ -85,15 +90,15 @@ endef
 # run after this one, so a copy of cleanup waits in the background for qosify to
 # exit. If qosify stays installed and running it touches nothing. The copy is a
 # mktemp file: a fixed /tmp name could be created first by another user and
-# rewritten before root runs it.
+# rewritten before root runs it. It is made in the foreground, before the source
+# is removed; the subshell holds none of apk's pipes, or apk would wait for it.
 define Package/luci-app-qosify/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || [ "$${PKG_UPGRADE}" = 1 ] || {
 	t=$$(mktemp /tmp/qosify-luci-cleanup.XXXXXX) && {
-		cat /usr/share/qosify-luci/cleanup > "$$t" && chmod 700 "$$t" &&
-			"$$t" wait
-		rm -f "$$t"
-	} </dev/null >/dev/null 2>&1 &
+		cat /usr/share/qosify-luci/cleanup > "$$t" && chmod 700 "$$t"
+		( "$$t" wait; rm -f "$$t" ) </dev/null >/dev/null 2>&1 &
+	}
 }
 exit 0
 endef
