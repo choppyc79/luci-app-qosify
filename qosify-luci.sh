@@ -5516,6 +5516,11 @@ JSEOF
 	white-space: nowrap;
 }
 
+/* Four boxes in a row leave less room than these headings need. */
+#qos-lv .qos-lv-tins > .qos-lv-th > span {
+	white-space: normal;
+}
+
 #qos-lv .qos-lv-tins b {
 	text-align: right;
 	font-weight: 600;
