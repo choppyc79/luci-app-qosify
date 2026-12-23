@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.3.0"
+VERSION="3.3.1"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -5262,7 +5262,10 @@ JSEOF
 	font-variant-numeric: tabular-nums;
 }
 
+/* Footstrap pulls a div with a drawing in it past its box on each side, for LuCI's own
+   realtime graphs, so the margin is set here. */
 #qos-lv .qos-lv-bd {
+	margin: 0;
 	padding: .75em;
 }
 
@@ -5511,6 +5514,11 @@ JSEOF
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+/* Four boxes in a row leave less room than these headings need. */
+#qos-lv .qos-lv-tins > .qos-lv-th > span {
+	white-space: normal;
 }
 
 #qos-lv .qos-lv-tins b {

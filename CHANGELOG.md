@@ -3,6 +3,12 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.3.1 — 2026-12-23
+
+- **Live**: The text in the DNS cache box is no longer cut off at the left in Footstrap. The theme widens a box that has a
+  drawing in it, for LuCI's own realtime graphs, and that pulled the text out of view.
+- **Live**: The Drops heading in Queue delay and drops wraps when four boxes share a row, instead of ending in dots.
+
 ## v3.3.0 — 2026-12-23
 
 Major release. It brings everything since 3.2.38 together; the entries for 3.2.39 to 3.2.58 below have the details.
