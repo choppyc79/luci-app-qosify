@@ -5669,6 +5669,7 @@ JSEOF
    bar the only shading, so the column headings are plain and quieter. */
 #qos-svc-sect .table,
 #qos-cfg-sect .table,
+#qos-cn .table,
 #qos-ad .table {
 	border: 0;
 	border-radius: 0;
