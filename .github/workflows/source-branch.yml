@@ -1,6 +1,8 @@
 name: Source branch
 
-# main only takes pull requests from this repository's dev branch.
+# main only takes pull requests from a short-lived branch in this repository,
+# cut from dev and named after what the PR is for. dev itself is refused, so
+# that deleting the branch after the merge can never delete dev.
 # Contributors open their PRs against dev (see CONTRIBUTING.md).
 
 on:
@@ -16,7 +18,7 @@ jobs:
     name: Source branch
     runs-on: ubuntu-latest
     steps:
-      - name: PRs into main must come from dev
+      - name: PRs into main must come from a short-lived branch here
         env:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
@@ -27,9 +29,13 @@ jobs:
             echo "OK: PR into dev"
             exit 0
           fi
-          if [ "$HEAD_REPO" = "$THIS_REPO" ] && [ "$HEAD_REF" = dev ]; then
-            echo "OK: dev -> main"
+          if [ "$HEAD_REPO" = "$THIS_REPO" ]; then
+            if [ "$HEAD_REF" = dev ]; then
+              echo "::error title=Open this PR from a branch::Cut a short-lived branch from dev, named after what the PR is for, and open the PR from that. See CLAUDE.md."
+              exit 1
+            fi
+            echo "OK: $HEAD_REF -> main"
             exit 0
           fi
-          echo "::error title=Wrong target branch::This PR is from $HEAD_REPO:$HEAD_REF. main only accepts PRs from $THIS_REPO:dev. Please change the base branch of your PR to dev (Edit, next to the PR title). See CONTRIBUTING.md."
+          echo "::error title=Wrong target branch::This PR is from $HEAD_REPO:$HEAD_REF. main only accepts PRs from branches in $THIS_REPO. Please change the base branch of your PR to dev (Edit, next to the PR title). See CONTRIBUTING.md."
           exit 1
