@@ -5,9 +5,9 @@ Thanks for helping. Please read this before opening a pull request.
 ## Branches
 
 - **Open your pull request against `dev`, not `main`.** `main` is protected and only
-  accepts pull requests from `dev`; a PR into `main` from any other branch fails the
-  **Source branch** check. If you opened one by mistake, change its base branch to `dev`
-  (Edit, next to the PR title).
+  takes the maintainer's pull requests, from short-lived branches of this repo cut from
+  `dev`; a PR into `main` from a fork fails the **Source branch** check. If you opened
+  one by mistake, change its base branch to `dev` (Edit, next to the PR title).
 - Fork the repo, branch from `dev` and push your branch to your fork.
 - `dev` builds the testing package feed and `main` builds the stable one. Changes reach
   `main` and openwrt/luci only after they have been tested on `dev`.
@@ -59,4 +59,4 @@ Changes to the docs alone need no version bump: use a `docs: lowercase title` su
 | `ESLint JS/JSON/MD` | the openwrt/luci ESLint config over the extracted app files and the docs |
 | `Version consistency` | VERSION, README and CHANGELOG agree |
 | `Commit messages` | commit body present, subject and line lengths |
-| `Source branch` | PRs into `main` come from this repo's `dev` |
+| `Source branch` | PRs into `main` come from a branch of this repo other than `dev` |

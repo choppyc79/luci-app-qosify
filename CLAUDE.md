@@ -103,16 +103,29 @@ sh .github/scripts/check_commits.sh origin/dev HEAD
 openwrt/luci's upstream `master` branch, where `applications/luci-app-qosify` lives; it is reached only through
 step 5.
 
-1. **Work on dev.** Test each code change in the VM first (see Checks), then commit straight to `dev`. A
-   branch, when one is really needed, is cut from `dev`. Each push to `dev` builds the `testing` package feed.
+1. **Work on dev.** Test each code change in the VM first (see Checks), then commit straight to `dev`,
+   with no feature branches. Each push to `dev` builds the `testing` package feed.
 2. **The maintainer tests dev** on a router, from the testing feed or the installer. Work moves on only once
    it is confirmed good.
-3. **dev → main PR, only when the maintainer asks.** Changes reach `main` only this way. Claude opens it from `dev` (or a
-   branch cut from `dev`) into `main`, with the project's attribution
-   header at the top of the body and the maintainer as assignee. The maintainer merges it after every check passes. Claude never
-   merges into `main`.
-4. **After the merge**, Claude fast-forwards `dev` to `main` (`git push origin origin/main:refs/heads/dev`).
+3. **PR into main, only when the maintainer asks.** Changes reach `main` only this way, in small PRs that are easy to
+   revert.
+   - Claude cuts a short-lived branch from `dev`, named after what the PR is for
+     (`luci-app-qosify-rules-files`), and opens the PR from it. Never open it from `dev` itself.
+   - For only part of `dev`, cut the branch at an earlier `dev` commit, a version bump when the installer changed.
+     Don't cherry-pick: the copies can conflict when `dev` is lined up again.
+   - The branch must contain the tip of `main`. If it doesn't, merge `origin/main` into the branch.
+   - Put the project's attribution header at the top of the body and set the maintainer as assignee.
+   - The maintainer merges with **Create a merge commit** after every check passes, then deletes the PR branch, never
+     `dev`. Squash and rebase rewrite the commits, so `dev` would no longer line up. Claude never merges into `main`.
+4. **After the merge**, Claude lines `dev` up with `main` again, without a force-push:
+   - `dev` has nothing newer: fast-forward it (`git push origin origin/main:refs/heads/dev`).
+   - `dev` has newer commits: `git merge origin/main` on `dev`, then push.
+
    Each push to `main` builds the `stable` feed.
+
+   **To undo a merged PR**, Claude runs `git revert -m 1 <merge commit>` on `dev`, then bumps to a new, higher version
+   with a CHANGELOG entry, as package users are not offered a lower one. It reaches `main` by a PR as in step 3. To bring
+   the change back later, revert the revert.
 5. **Upstream openwrt/luci PRs** come only from `main`, via the `choppyc79/luci` fork: a feature branch there,
    then a PR into openwrt/luci `master`. Follow OpenWrt's guidelines and best practice (openwrt/luci CONTRIBUTING, the
    OpenWrt submitting-patches rules) and its AI policy:
@@ -134,9 +147,9 @@ step 5.
      them from the compare page.
 6. **Review replies.** Claude writes short, simple reply text and the maintainer posts it; Claude never comments on PRs
    itself. Claude updates the branch by amend or rebase and force-pushes with lease after the maintainer's OK.
-7. **After an upstream merge**, align `main` with what was merged, then fast-forward `dev` to `main`.
+7. **After an upstream merge**, align `main` with what was merged, then line `dev` up with `main` as in step 4.
 8. **Contributor PRs** target `dev`, as `CONTRIBUTING.md` says. The **Source branch** check fails a PR into
-   `main` from any branch other than `dev`.
+   `main` from a fork or from `dev` itself.
 
 `main` is protected by the ruleset "Protect main". Claude cannot change rulesets, secrets or Pages settings, or
 delete branches or workflow runs; the maintainer does those.
