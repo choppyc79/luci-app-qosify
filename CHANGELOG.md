@@ -3,6 +3,10 @@
 All notable changes to `luci-app-qosify`. Versions are the `VERSION=` constant in `qosify-luci.sh`.
 PR numbers are on openwrt/luci.
 
+## v3.3.2 — 2026-12-24
+
+- **Counters**: The tables no longer draw a second rounded border inside their box in Footstrap.
+
 ## v3.3.1 — 2026-12-23
 
 - **Live**: The text in the DNS cache box is no longer cut off at the left in Footstrap. The theme widens a box that has a

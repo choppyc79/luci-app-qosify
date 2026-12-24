@@ -1,6 +1,6 @@
 #!/bin/sh
 # qosify-luci.sh — LuCI App for qosify (modern JS, ash-compatible)
-VERSION="3.3.1"
+VERSION="3.3.2"
 MENU_DIR="/usr/share/luci/menu.d"
 ACL_DIR="/usr/share/rpcd/acl.d"
 RPC_DIR="/usr/share/rpcd/ucode"
@@ -5669,6 +5669,7 @@ JSEOF
    bar the only shading, so the column headings are plain and quieter. */
 #qos-svc-sect .table,
 #qos-cfg-sect .table,
+#qos-cn .table,
 #qos-ad .table {
 	border: 0;
 	border-radius: 0;
