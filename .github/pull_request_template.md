@@ -1,5 +1,6 @@
 <!--
-Open this PR against `dev`, not `main`: `main` only takes PRs from `dev`.
+Open this PR against `dev`, not `main`: `main` only takes the maintainer's
+PRs, from branches in this repo.
 See CONTRIBUTING.md. Upstream PRs to openwrt/luci are made by the maintainer from
 `main`, via a fork.
 
