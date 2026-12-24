@@ -10,6 +10,24 @@ nothing is added on top.
 
 Current version: **3.3.1** — see [CHANGELOG.md](CHANGELOG.md).
 
+## Screenshots
+
+**Overview** has the service, the rules, the interfaces and the quick settings on one page:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+  <img alt="Overview tab: service status, active rule set, wan interface, class counters, quick settings and files" src="docs/screenshots/overview-light.png">
+</picture>
+
+**Live** graphs each CAKE tin and class while the tab is open:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/live-dark.png">
+  <img alt="Live tab: throughput by tin, traffic share, queue delay and drops, packets per class" src="docs/screenshots/live-light.png">
+</picture>
+
+Version 3.3.1 on OpenWrt 25.12 with the default theme. The traffic figures are sample data.
+
 ## Quick start
 
 1. Install (below), then open **Network → QoSify**. If LuCI was already open, use a new tab or log in
